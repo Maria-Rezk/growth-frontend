@@ -4277,6 +4277,8 @@ fieldset.field > legend {
 .attachment-row__main p {
   font-size: 12px;
   margin-top: 2px;
+  /* A long address or path in the meta line wraps instead of widening the row. */
+  overflow-wrap: anywhere;
 }
 
 .attachment-row__name {
@@ -5650,6 +5652,25 @@ fieldset.field > legend {
 .attachment-row--text,
 .attachment-row--link {
   align-items: flex-start;
+}
+
+/* A drive or network path: shown whole and wrapped, never as a link (it cannot open in a browser). */
+.attachment-row--path {
+  align-items: flex-start;
+}
+
+.attachment-row .attachment-row__path {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  margin-top: 2px;
+}
+
+.attachment-row__title + .attachment-row__path {
+  font-weight: 400;
+  color: var(--ink-secondary);
 }
 
 .attachment-row a.attachment-row__name {
