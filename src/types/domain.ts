@@ -448,6 +448,13 @@ export const AttachmentErrorCode = {
 export const ATTACHMENT_URL_MAX = 2048;
 export const ATTACHMENT_TEXT_MAX = 5000;
 export const ATTACHMENT_LABEL_MAX = 180;
+/**
+ * Whether the API saves a Windows drive or network path as a link. It does
+ * not yet: `url` is `@IsUrl({ protocols: ['http', 'https'], require_protocol: true })`
+ * on both the attachment POST and `attachmentLinks` at create. Flip this when
+ * the API accepts paths; the form, list and tests already handle them.
+ */
+export const ATTACHMENT_LINK_PATHS_ACCEPTED: boolean = false;
 
 /** Mirrors the API: 25MB per file, 20 attachments per record, 20 ids on a create. */
 export const ATTACHMENT_MAX_BYTES = 25 * 1024 * 1024;

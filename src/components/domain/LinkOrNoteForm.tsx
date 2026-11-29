@@ -3,10 +3,15 @@ import { Button } from '@/components/ui/Button';
 import { Field, Input, Textarea } from '@/components/ui/Fields';
 import { SegmentedControl } from '@/components/ui/SegmentedControl';
 import { PlusIcon } from '@/components/ui/icons';
-import { ATTACHMENT_LABEL_MAX, ATTACHMENT_TEXT_MAX, ATTACHMENT_URL_MAX, type AttachmentInput } from '@/types/domain';
-import { linkError, noteError } from '@/utils/linkOrNote';
+import { ATTACHMENT_LABEL_MAX, ATTACHMENT_LINK_PATHS_ACCEPTED, ATTACHMENT_TEXT_MAX, ATTACHMENT_URL_MAX, type AttachmentInput } from '@/types/domain';
+import { parseAttachmentLink } from '@/utils/attachmentLink';
+import { noteError } from '@/utils/linkOrNote';
 
 type Mode = 'link' | 'text';
+
+const LINK_HINT = ATTACHMENT_LINK_PATHS_ACCEPTED
+  ? 'A Drive folder, a shared doc, or a path on the network drive.'
+  : 'A Drive folder, a reference post, a shared doc. https:// is added if left out.';
 
 /**
  * The field beside the upload button: paste a link (a Drive folder, a
@@ -40,11 +45,13 @@ export function LinkOrNoteForm({
   const submit = async (event?: { preventDefault: () => void }) => {
     // Enter in a field must not submit the create form this sits inside.
     event?.preventDefault();
-    const message = mode === 'link' ? linkError(value) : noteError(value);
+    const link = mode === 'link' ? parseAttachmentLink(value) : null;
+    const message = link ? (link.ok ? null : link.error) : noteError(value);
     setInvalid(message);
     if (message) return;
     const cleanLabel = label.trim() || undefined;
-    const added = await onAdd(mode === 'link' ? { url: value.trim(), label: cleanLabel } : { text: value.trim(), label: cleanLabel });
+    // A link is sent as parsed: `example.com` as https://example.com, a path exactly as typed.
+    const added = await onAdd(link?.ok ? { url: link.value, label: cleanLabel } : { text: value.trim(), label: cleanLabel });
     if (added) {
       setValue('');
       setLabel('');
@@ -64,14 +71,17 @@ export function LinkOrNoteForm({
         label={mode === 'link' ? 'Link' : 'Note'}
         htmlFor={`${id}-value`}
         error={invalid ?? undefined}
-        hint={mode === 'link' ? 'A Drive folder, a reference post, a shared doc.' : 'Paste a brief or message. Plain text.'}
+        hint={mode === 'link' ? LINK_HINT : 'Paste a brief or message. Plain text.'}
       >
         {mode === 'link' ? (
           <Input
             id={`${id}-value`}
-            type="url"
+            // Not type="url": the browser would refuse example.com and file paths when the create form around this submits.
+            type="text"
             inputMode="url"
-            placeholder="https://"
+            autoComplete="off"
+            spellCheck={false}
+            placeholder={ATTACHMENT_LINK_PATHS_ACCEPTED ? 'example.com/file or Z:\\Folder\\File' : 'example.com/file or https://…'}
             value={value}
             maxLength={ATTACHMENT_URL_MAX}
             disabled={disabled || busy}

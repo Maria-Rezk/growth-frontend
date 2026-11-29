@@ -4,10 +4,11 @@ import { Button } from '@/components/ui/Button';
 import { buttonClass } from '@/components/ui/buttonClass';
 import { ErrorState } from '@/components/ui/State';
 import { useConfirm } from '@/components/ui/ConfirmDialog';
-import { ArrowUpRightIcon, CloseIcon } from '@/components/ui/icons';
+import { ArrowUpRightIcon, CloseIcon, CopyIcon } from '@/components/ui/icons';
 import { filesService } from '@/services/files';
 import { errorMessage } from '@/lib/http';
 import type { Attachment } from '@/types/domain';
+import { classifyStoredLink, type StoredLink } from '@/utils/attachmentLink';
 import { formatBytes, formatDateTime } from '@/utils/format';
 
 /**
@@ -80,21 +81,29 @@ export function AttachmentList({
       {data.map((attachment) => {
         const kind = attachment.kind ?? 'FILE';
         const name = attachmentName(attachment);
+        const link = kind === 'LINK' ? classifyStoredLink(attachment.url) : null;
+        const path = link && link.kind !== 'web' && link.kind !== 'other' ? link : null;
+        const href = link?.kind === 'web' ? link.href : null;
         const meta = [
-          kind === 'LINK' ? hostOf(attachment.url) : kind === 'TEXT' ? 'Note' : formatBytes(attachment.file?.size),
+          link ? linkMeta(link) : kind === 'TEXT' ? 'Note' : formatBytes(attachment.file?.size),
           attachment.uploadedBy?.fullName ? `by ${attachment.uploadedBy.fullName}` : '',
           attachment.createdAt ? formatDateTime(attachment.createdAt) : '',
         ]
           .filter(Boolean)
           .join(' · ');
         const removable = Boolean(onRemove) && (canRemove ? canRemove(attachment) : true);
-        const href = kind === 'LINK' ? safeHref(attachment.url) : null;
         return (
-          <li key={attachment.id} className={`attachment-row attachment-row--${kind.toLowerCase()}`}>
+          <li key={attachment.id} className={`attachment-row attachment-row--${kind.toLowerCase()}${path ? ' attachment-row--path' : ''}`}>
             <div className="attachment-row__main">
               {kind === 'LINK' ? (
                 href ? (
                   <a className="attachment-row__name" href={href} target="_blank" rel="noopener noreferrer" title={attachment.url ?? undefined}>{name}</a>
+                ) : path ? (
+                  // A browser cannot reliably open a drive or network path: shown to copy, never as a link.
+                  <>
+                    {attachment.label ? <strong className="attachment-row__title">{attachment.label}</strong> : null}
+                    <p className="attachment-row__path" title={path.path}>{path.path}</p>
+                  </>
                 ) : (
                   <span className="attachment-row__name" title="This link is not a web address, so it is not clickable.">{name}</span>
                 )
@@ -127,6 +136,11 @@ export function AttachmentList({
                 <a className={buttonClass({ variant: 'secondary', size: 'sm' })} href={href} target="_blank" rel="noopener noreferrer" aria-label={`Open ${name} in a new tab`}>
                   <ArrowUpRightIcon size={14} /> Open
                 </a>
+              ) : null}
+              {path ? (
+                <Button size="sm" variant="secondary" onClick={() => void copyPath(path.path)} aria-label={`Copy path of ${name}`}>
+                  <CopyIcon size={14} /> Copy path
+                </Button>
               ) : null}
               {removable && onRemove ? (
                 <Button
@@ -188,22 +202,25 @@ function attachmentName(attachment: Attachment): string {
   }
 }
 
-function hostOf(url: string | null): string {
-  if (!url) return '';
-  try {
-    return new URL(url).host;
-  } catch {
-    return '';
+/** The host of a web link; what kind of path a path is. */
+function linkMeta(link: StoredLink): string {
+  switch (link.kind) {
+    case 'web':
+      return link.host;
+    case 'drive-path':
+      return 'File path';
+    case 'network-path':
+      return 'Network path';
+    default:
+      return '';
   }
 }
 
-/** Only http(s) is ever made clickable, whatever the server sent. */
-function safeHref(url: string | null): string | null {
-  if (!url) return null;
+async function copyPath(path: string) {
   try {
-    const parsed = new URL(url);
-    return parsed.protocol === 'http:' || parsed.protocol === 'https:' ? parsed.href : null;
+    await navigator.clipboard.writeText(path);
+    toast.success('Path copied.');
   } catch {
-    return null;
+    toast.error('Could not copy — select the path and copy it by hand.');
   }
 }

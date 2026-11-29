@@ -105,6 +105,10 @@ export function ArrowUpRightIcon(props: IconProps) {
   return <IconShell {...props}><path d="M7 17 17 7" /><path d="M8 7h9v9" /></IconShell>;
 }
 
+export function CopyIcon(props: IconProps) {
+  return <IconShell {...props}><rect x="9" y="9" width="11" height="11" rx="2" /><path d="M5 15V6a2 2 0 0 1 2-2h9" /></IconShell>;
+}
+
 export function AlertIcon(props: IconProps) {
   return <IconShell {...props}><circle cx="12" cy="12" r="9" /><path d="M12 8v5" /><path d="M12 16h.01" /></IconShell>;
 }

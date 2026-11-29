@@ -7,7 +7,8 @@ import { UploadProgress } from '@/components/ui/UploadProgress';
 import { LinkOrNoteForm } from '@/components/domain/LinkOrNoteForm';
 import { errorMessage } from '@/lib/http';
 import { filesService } from '@/services/files';
-import { ATTACHMENT_ACCEPT, ATTACHMENTS_PER_RECORD } from '@/types/domain';
+import { ATTACHMENT_ACCEPT, ATTACHMENTS_PER_RECORD, type PendingLink } from '@/types/domain';
+import { classifyStoredLink } from '@/utils/attachmentLink';
 import { pendingCount, type PendingAttachments, type PendingUpload } from '@/utils/pendingAttachments';
 import { formatBytes } from '@/utils/format';
 
@@ -84,7 +85,7 @@ export function PendingAttachmentsField({
     ...value.links.map((item, index) => ({
       key: `link:${index}:${item.url}`,
       name: item.label || item.url,
-      meta: item.label ? `Link · ${item.url}` : 'Link',
+      meta: pendingLinkMeta(item),
       onRemove: () => remove({ links: value.links.filter((_, at) => at !== index) }),
     })),
     ...value.texts.map((item, index) => ({
@@ -154,4 +155,11 @@ export function PendingAttachmentsField({
 function truncate(value: string, max = 60): string {
   const flat = value.replace(/\s+/g, ' ').trim();
   return flat.length > max ? `${flat.slice(0, max)}…` : flat;
+}
+
+/** "Link" or the kind of path, then the address when a label stands in for it. */
+function pendingLinkMeta(item: PendingLink): string {
+  const kind = classifyStoredLink(item.url).kind;
+  const what = kind === 'drive-path' ? 'File path' : kind === 'network-path' ? 'Network path' : 'Link';
+  return item.label ? `${what} · ${item.url}` : what;
 }
