@@ -18,7 +18,8 @@ const MATRIX: Record<Permission, string> = {
   'posts:submit':   '✓   ✓   .   .   .   .   .',
   'posts:approve':  '✓   .   .   .   ✓   ✓   .',
   'posts:publish':  '✓   ✓   .   .   .   .   .',
-  'assets:upload':  '✓   ✓   ✓   ✓   .   .   ✓',
+  'posts:comment':  '✓   ✓   ✓   ✓   ✓   ✓   .',
+  'assets:upload':'✓   ✓   ✓   ✓   .   .   ✓',
   'leads:manage':   '✓   .   .   .   .   .   ✓',
   'tasks:manage':   '✓   ✓   ✓   ✓   .   .   ✓',
   'tasks:approver': '✓   ✓   .   .   .   .   .',
@@ -85,6 +86,110 @@ describe('permission matrix', () => {
     ROLES.forEach((role) => {
       expect(hasPermission([role], 'tasks:approver')).toBe(role === R.ACCOUNT_MANAGER || role === R.SOCIAL_MEDIA_MANAGER);
     });
+  });
+});
+
+describe('VIDEO_EDITOR and VIDEOGRAPHER (backend 5b962b8: exactly a Designer)', () => {
+  const ALL_PERMISSIONS = Object.keys(MATRIX) as Permission[];
+  const ENTITIES: AttachmentEntityType[] = ['TASK', 'POST', 'LEAD', 'CAMPAIGN', 'BRAND_PROFILE'];
+
+  for (const role of [R.VIDEO_EDITOR, R.VIDEOGRAPHER]) {
+    it(`${role} has every permission a Designer has, and no other`, () => {
+      for (const permission of ALL_PERMISSIONS) {
+        expect(hasPermission([role], permission), permission).toBe(hasPermission([R.DESIGNER], permission));
+      }
+    });
+
+    it(`${role} attaches where a Designer does: tasks, posts and the brand profile, not leads or campaigns`, () => {
+      for (const entity of ENTITIES) {
+        expect(canAddAttachment([role], entity, false), entity).toBe(canAddAttachment([R.DESIGNER], entity, false));
+      }
+      expect(canAddAttachment([role], 'TASK', false)).toBe(true);
+      expect(canAddAttachment([role], 'POST', false)).toBe(true);
+      expect(canAddAttachment([role], 'BRAND_PROFILE', false)).toBe(true);
+      expect(canAddAttachment([role], 'LEAD', false)).toBe(false);
+      expect(canAddAttachment([role], 'CAMPAIGN', false)).toBe(false);
+    });
+
+    it(`${role} cannot create or assign tasks, read the members list or manage campaigns, members or responsibility areas`, () => {
+      for (const permission of ['tasks:edit', 'tasks:approver', 'members:manage', 'members:administer', 'campaigns:manage', 'responsibilities:manage'] as const) {
+        expect(hasPermission([role], permission), permission).toBe(false);
+      }
+    });
+
+    it(`${role} removes only what they attached themselves`, () => {
+      expect(canRemoveAttachment([role], 'u1', 'u1', false)).toBe(true);
+      expect(canRemoveAttachment([role], 'u1', 'u2', false)).toBe(false);
+    });
+  }
+});
+
+describe('SUPPORTER, MARKETING_MANAGER, SOFTWARE_DEVELOPER (backend 144564a)', () => {
+  const ALL_PERMISSIONS = Object.keys(MATRIX) as Permission[];
+  const ENTITIES: AttachmentEntityType[] = ['TASK', 'POST', 'LEAD', 'CAMPAIGN', 'BRAND_PROFILE'];
+  const holds = (role: CompanyMembershipRole) => ALL_PERMISSIONS.filter((permission) => hasPermission([role], permission));
+
+  it('every company role has a permission entry — a new API role cannot fall through silently', () => {
+    for (const role of Object.values(R)) {
+      if (role === R.CLIENT_OWNER || role === R.CLIENT_REVIEWER) continue;
+      expect(holds(role).length, role).toBeGreaterThan(0);
+    }
+  });
+
+  it('SUPPORTER holds exactly what an Account Manager holds', () => {
+    expect(holds(R.SUPPORTER)).toEqual(holds(R.ACCOUNT_MANAGER));
+    expect(holds(R.SUPPORTER)).toEqual(expect.arrayContaining([
+      'tasks:edit', 'tasks:approver', 'members:manage', 'leads:manage', 'reports:list', 'reports:generate',
+      'automations:manage', 'responsibilities:manage', 'posts:create', 'posts:submit', 'plans:manage',
+    ]));
+  });
+
+  it('SUPPORTER attaches and removes like an Account Manager, including files other people attached', () => {
+    for (const entity of ENTITIES) {
+      expect(canAddAttachment([R.SUPPORTER], entity, false), entity).toBe(canAddAttachment([R.ACCOUNT_MANAGER], entity, false));
+    }
+    expect(canRemoveAttachment([R.SUPPORTER], 'someone-else', 'me', false)).toBe(true);
+  });
+
+  it('MARKETING_MANAGER holds exactly what an Art Director holds', () => {
+    expect(holds(R.MARKETING_MANAGER)).toEqual(holds(R.ART_DIRECTOR));
+    for (const entity of ENTITIES) {
+      expect(canAddAttachment([R.MARKETING_MANAGER], entity, false), entity).toBe(canAddAttachment([R.ART_DIRECTOR], entity, false));
+    }
+  });
+
+  it('MARKETING_MANAGER creates and assigns tasks and comments on posts, but manages no areas, automations, members or reports', () => {
+    for (const permission of ['tasks:edit', 'tasks:approver', 'postAssets:manage', 'posts:comment'] as const) {
+      expect(hasPermission([R.MARKETING_MANAGER], permission), permission).toBe(true);
+    }
+    for (const permission of ['responsibilities:manage', 'automations:manage', 'members:manage', 'reports:list', 'reports:generate'] as const) {
+      expect(hasPermission([R.MARKETING_MANAGER], permission), permission).toBe(false);
+    }
+    expect(canRemoveAttachment([R.MARKETING_MANAGER], 'someone-else', 'me', false)).toBe(false);
+  });
+
+  it('SOFTWARE_DEVELOPER works on tasks and uploads files — nothing else', () => {
+    expect(holds(R.SOFTWARE_DEVELOPER)).toEqual(['assets:upload', 'tasks:manage']);
+  });
+
+  it('SOFTWARE_DEVELOPER cannot create or assign tasks, read the members list, comment on posts or add post files', () => {
+    for (const permission of ['tasks:edit', 'tasks:approver', 'members:manage', 'posts:comment', 'postAssets:manage', 'ai:generate'] as const) {
+      expect(hasPermission([R.SOFTWARE_DEVELOPER], permission), permission).toBe(false);
+    }
+  });
+
+  it('SOFTWARE_DEVELOPER attaches to tasks only, as the API code has it at 144564a', () => {
+    expect(canAddAttachment([R.SOFTWARE_DEVELOPER], 'TASK', false)).toBe(true);
+    for (const entity of ['POST', 'LEAD', 'CAMPAIGN', 'BRAND_PROFILE'] as const) {
+      expect(canAddAttachment([R.SOFTWARE_DEVELOPER], entity, false), entity).toBe(false);
+    }
+    expect(canRemoveAttachment([R.SOFTWARE_DEVELOPER], 'me', 'me', false)).toBe(true);
+    expect(canRemoveAttachment([R.SOFTWARE_DEVELOPER], 'someone-else', 'me', false)).toBe(false);
+  });
+
+  it('a second role adds to the first: a Software Developer who is also a Supporter has everything', () => {
+    expect(hasPermission([R.SOFTWARE_DEVELOPER, R.SUPPORTER], 'members:manage')).toBe(true);
+    expect(hasPermission([R.SOFTWARE_DEVELOPER, R.SUPPORTER], 'posts:comment')).toBe(true);
   });
 });
 

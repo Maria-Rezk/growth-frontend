@@ -217,26 +217,33 @@ function PostDetailInner({ companyId, postId }: { companyId: string; postId: str
               {comments.error ? <ErrorState message={`Comments could not be loaded. ${comments.error}`} onRetry={comments.refetch} /> : null}
               {!comments.error && !comments.loading && visibleComments.length === 0 ? <p className="muted">No comments yet.</p> : null}
               {comments.loading ? <p className="muted">Loading comments…</p> : null}
-              <form className="inline-form" onSubmit={addComment}>
-                <Input
-                  aria-label="Comment"
-                  value={comment}
-                  onChange={(event) => setComment(event.target.value)}
-                  placeholder="Add comment…"
-                />
-                <Button type="submit" loading={postComment.loading} disabled={!comment.trim()}>Send</Button>
-              </form>
-              {postComment.error ? <p className="error-box" role="alert">Not sent: {postComment.error}</p> : null}
-              {!isClient ? (
-                <label className="checkbox-row">
-                  <input
-                    type="checkbox"
-                    checked={commentIsInternal}
-                    onChange={(event) => setCommentIsInternal(event.target.checked)}
-                  />
-                  <span>Internal note (hidden from client)</span>
-                </label>
-              ) : null}
+              {/* The API takes comments from every role but Sales Agent and Software Developer, who read them only. */}
+              {can('posts:comment') ? (
+                <>
+                  <form className="inline-form" onSubmit={addComment}>
+                    <Input
+                      aria-label="Comment"
+                      value={comment}
+                      onChange={(event) => setComment(event.target.value)}
+                      placeholder="Add comment…"
+                    />
+                    <Button type="submit" loading={postComment.loading} disabled={!comment.trim()}>Send</Button>
+                  </form>
+                  {postComment.error ? <p className="error-box" role="alert">Not sent: {postComment.error}</p> : null}
+                  {!isClient ? (
+                    <label className="checkbox-row">
+                      <input
+                        type="checkbox"
+                        checked={commentIsInternal}
+                        onChange={(event) => setCommentIsInternal(event.target.checked)}
+                      />
+                      <span>Internal note (hidden from client)</span>
+                    </label>
+                  ) : null}
+                </>
+              ) : (
+                <p className="muted">Your role can read the comments on a post but not add to them.</p>
+              )}
             </div>
           </Card>
         </section>

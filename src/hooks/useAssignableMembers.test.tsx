@@ -49,6 +49,42 @@ describe('useAssignableMembers', () => {
     expect(matrix).not.toHaveBeenCalled();
   });
 
+  it('never asks the directory for a Video Editor or Videographer — the backend refuses them the members list', async () => {
+    const { hasPermission } = await vi.importActual<typeof import('@/utils/permissions')>('@/utils/permissions');
+    for (const role of ['VIDEO_EDITOR', 'VIDEOGRAPHER'] as const) {
+      members.mockReset();
+      matrix.mockReset();
+      granted = (['members:manage', 'tasks:edit'] as const).filter((permission) => hasPermission([role], permission));
+      matrix.mockResolvedValue({ areas: [], cells: [], members: [{ userId: 'u9', fullName: 'Vera Video', email: 'v@x.test', roles: [role] }] });
+
+      const { result, unmount } = renderHook(() => useAssignableMembers('A'), { wrapper });
+
+      await waitFor(() => expect(result.current.data).toHaveLength(1));
+      expect(granted).toEqual([]);
+      expect(members).not.toHaveBeenCalled();
+      expect(result.current.data?.[0]).toMatchObject({ userId: 'u9', roles: [role] });
+      unmount();
+    }
+  });
+
+  it.each([
+    // backend 144564a: GET /members adds SUPPORTER (as Account Manager) and MARKETING_MANAGER (as Art Director), not SOFTWARE_DEVELOPER.
+    ['SUPPORTER', true],
+    ['MARKETING_MANAGER', true],
+    ['SOFTWARE_DEVELOPER', false],
+  ] as const)('%s reads the member directory: %s', async (role, directory) => {
+    const { hasPermission } = await vi.importActual<typeof import('@/utils/permissions')>('@/utils/permissions');
+    granted = (['members:manage', 'tasks:edit'] as const).filter((permission) => hasPermission([role], permission));
+    members.mockResolvedValue([]);
+    matrix.mockResolvedValue({ areas: [], cells: [], members: [] });
+
+    const { result } = renderHook(() => useAssignableMembers('A'), { wrapper });
+
+    await waitFor(() => expect(result.current.data).toEqual([]));
+    expect(members).toHaveBeenCalledTimes(directory ? 1 : 0);
+    expect(matrix).toHaveBeenCalledTimes(directory ? 0 : 1);
+  });
+
   it('uses the responsibility matrix for everybody else, and never asks the directory', async () => {
     granted = [];
     matrix.mockResolvedValue({
