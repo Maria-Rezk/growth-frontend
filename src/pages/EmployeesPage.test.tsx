@@ -4,6 +4,7 @@ import '@testing-library/jest-dom/vitest';
 import { cleanup, render, screen, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
+import { MemoryRouter } from 'react-router-dom';
 import { ConfirmProvider } from '@/components/ui/ConfirmProvider';
 import { LocaleProvider } from '@/context/LocaleProvider';
 import { PlatformRole, type Employee } from '@/types/domain';
@@ -41,7 +42,9 @@ function setup(as: { id: string; platformRole: string }) {
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
       <LocaleProvider>
         <ConfirmProvider>
-          <EmployeesPage />
+          <MemoryRouter>
+            <EmployeesPage />
+          </MemoryRouter>
         </ConfirmProvider>
       </LocaleProvider>
     </QueryClientProvider>,

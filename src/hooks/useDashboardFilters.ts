@@ -1,12 +1,81 @@
-import { useCallback, useMemo, useRef } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { today } from '@/utils/dashboardFilters';
+import { endOfAgencyDay, isYmd } from '@/utils/agencyTime';
+import { isUuid, today } from '@/utils/dashboardFilters';
 import type { DashboardFilters } from '@/types/domain';
 
 /** Filters the user can change from the bar. Paging is per-widget, not shared. */
 export type SharedFilters = Pick<DashboardFilters, 'from' | 'to' | 'clientId' | 'employeeId'>;
 
 const KEYS = ['from', 'to', 'clientId', 'employeeId'] as const;
+
+/** URL values the dashboard refused, so the bar can say so instead of quietly showing something else. */
+export type IgnoredFilter = 'range' | 'clientId' | 'employeeId';
+
+/**
+ * The documented default state, which Reset returns to: today (in the
+ * agency's timezone) to today, every client, every employee.
+ */
+export function defaultDashboardFilters(now: Date | number = Date.now()): SharedFilters {
+  const day = today(now);
+  return { from: day, to: day, clientId: undefined, employeeId: undefined };
+}
+
+/**
+ * Reads the filters out of a query string, refusing what the API would reject.
+ *
+ * A hand-edited or stale link used to reach every widget as-is: `?clientId=x`
+ * is a 400 on all twelve endpoints (the API validates `@IsUUID()`), and a
+ * range whose start is after its end resolved server-side to an empty window,
+ * so every dated KPI read a confident 0. Bad values now fall back to the
+ * default and are reported in `ignored`.
+ */
+export function parseDashboardFilters(searchParams: URLSearchParams, now: Date | number = Date.now()): { filters: SharedFilters; ignored: IgnoredFilter[] } {
+  const defaults = defaultDashboardFilters(now);
+  const ignored: IgnoredFilter[] = [];
+
+  const rawFrom = searchParams.get('from') || undefined;
+  const rawTo = searchParams.get('to') || undefined;
+  let from = rawFrom ?? defaults.from!;
+  let to = rawTo ?? defaults.to!;
+  if (!isYmd(from) || !isYmd(to) || from > to) {
+    ignored.push('range');
+    from = defaults.from!;
+    to = defaults.to!;
+  }
+
+  const rawClient = searchParams.get('clientId') || undefined;
+  const rawEmployee = searchParams.get('employeeId') || undefined;
+  if (rawClient && !isUuid(rawClient)) ignored.push('clientId');
+  if (rawEmployee && !isUuid(rawEmployee)) ignored.push('employeeId');
+
+  return {
+    filters: {
+      from,
+      to,
+      clientId: rawClient && isUuid(rawClient) ? rawClient : undefined,
+      employeeId: rawEmployee && isUuid(rawEmployee) ? rawEmployee : undefined,
+    },
+    ignored,
+  };
+}
+
+/**
+ * Today's date in the agency zone, re-rendering when it changes.
+ *
+ * A dashboard left open overnight with no dates in its URL used to keep
+ * asking for yesterday — "today" was computed once and the 60 s poll reused
+ * it. A timer set for the agency's midnight moves it on.
+ */
+export function useAgencyDay(): string {
+  const [day, setDay] = useState(() => today());
+  useEffect(() => {
+    const untilMidnight = Math.max(1_000, endOfAgencyDay(day) + 1 - Date.now());
+    const timer = window.setTimeout(() => setDay(today()), untilMidnight);
+    return () => window.clearTimeout(timer);
+  }, [day]);
+  return day;
+}
 
 /**
  * Dashboard filter state, owned by the URL.
@@ -19,16 +88,10 @@ const KEYS = ['from', 'to', 'clientId', 'employeeId'] as const;
  */
 export function useDashboardFilters() {
   const [searchParams, setSearchParams] = useSearchParams();
+  const day = useAgencyDay();
 
-  const filters = useMemo<SharedFilters>(() => {
-    const defaultDay = today();
-    return {
-      from: searchParams.get('from') || defaultDay,
-      to: searchParams.get('to') || defaultDay,
-      clientId: searchParams.get('clientId') || undefined,
-      employeeId: searchParams.get('employeeId') || undefined,
-    };
-  }, [searchParams]);
+  // `day` moves the defaults on at midnight, and keeps `filters` one object between renders.
+  const { filters, ignored } = useMemo(() => parseDashboardFilters(searchParams, endOfAgencyDay(day) - 1), [searchParams, day]);
 
   const setFilters = useCallback(
     (patch: Partial<SharedFilters>) => {
@@ -58,7 +121,7 @@ export function useDashboardFilters() {
     );
   }, [setSearchParams]);
 
-  return { filters, setFilters, resetFilters };
+  return { filters, ignored, setFilters, resetFilters, today: day };
 }
 
 /**

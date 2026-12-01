@@ -342,6 +342,8 @@ export interface ContentPost {
   publishedUrl?: string;
   /** Set when the post is attached to a campaign. */
   campaignId?: UUID | null;
+  /** Who created the post. A column on the entity, returned by the list and single reads. */
+  createdById?: UUID | null;
   /** Single-post read only. `done + open.length === total`; cancelled stages count in none. */
   stages?: PostStages;
   createdAt?: ISODate;

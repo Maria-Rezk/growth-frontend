@@ -9,7 +9,9 @@ import { RequireAdmin } from '@/components/layout/RequireAdmin';
 import { PageHeader } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { DataTable, type Column } from '@/components/ui/DataTable';
-import { Field, Input } from '@/components/ui/Fields';
+import { Field, Input, Select } from '@/components/ui/Fields';
+import { AppliedFilters, KpiOriginNotice, type AppliedFilter } from '@/components/domain/KpiOrigin';
+import { useUrlFilters } from '@/hooks/useDashboardFilters';
 import { Modal } from '@/components/ui/Modal';
 import { Badge } from '@/components/ui/Badge';
 import { useCompany } from '@/context/CompanyContext';
@@ -29,8 +31,13 @@ export function ClientsPage() {
   );
 }
 
+const CLIENT_STATUSES = ['ACTIVE', 'INACTIVE', 'ARCHIVED'] as const;
+/** `client` narrows to one record: the dashboard's "Active clients" tile with a client selected. */
+const CLIENT_FILTER_DEFAULTS = { status: '', client: '' } as const;
+
 function ClientsInner() {
   const clients = useAsync(() => companiesService.list(), [], { queryKey: queryKeys.companies });
+  const [filters, setFilters] = useUrlFilters<Record<keyof typeof CLIENT_FILTER_DEFAULTS, string>>(CLIENT_FILTER_DEFAULTS);
   const { refreshCompanies } = useCompany();
   const [createOpen, setCreateOpen] = useState(false);
 
@@ -43,8 +50,17 @@ function ClientsInner() {
   const [deleteId, setDeleteId] = useState<string | null>(null);
 
   // A stable array: `?? []` alone is a new array every render and would rebuild the map each time.
-  const rows = useMemo(() => clients.data ?? [], [clients.data]);
-  const byId = useMemo(() => new Map(rows.map((client) => [client.id, client])), [rows]);
+  const allRows = useMemo(() => clients.data ?? [], [clients.data]);
+  const byId = useMemo(() => new Map(allRows.map((client) => [client.id, client])), [allRows]);
+  // A client without a status is treated as ACTIVE everywhere on this page, as the badge below does.
+  const rows = useMemo(
+    () => allRows.filter((client) => (!filters.status || (client.status ?? 'ACTIVE') === filters.status) && (!filters.client || client.id === filters.client)),
+    [allRows, filters.status, filters.client],
+  );
+  const filtersActive = Boolean(filters.status || filters.client);
+  const focused: AppliedFilter[] = filters.client
+    ? [{ key: 'client', label: `Client: ${byId.get(filters.client)?.name ?? (clients.loading ? '…' : 'unknown client')}`, onRemove: () => setFilters({ client: '' }) }]
+    : [];
   const detailClient = detailId ? byId.get(detailId) ?? null : null;
   const deleteClient = deleteId ? byId.get(deleteId) ?? null : null;
 
@@ -100,6 +116,21 @@ function ClientsInner() {
         action={<Button size="sm" onClick={() => setCreateOpen(true)}>Add client</Button>}
       />
 
+      <KpiOriginNotice />
+
+      <div className="toolbar card">
+        <div className="toolbar__filters">
+          <Field label="Status" htmlFor="client-status-filter">
+            <Select id="client-status-filter" value={filters.status} onChange={(event) => setFilters({ status: event.target.value })}>
+              <option value="">All statuses</option>
+              {CLIENT_STATUSES.map((status) => <option key={status} value={status}>{humanize(status)}</option>)}
+            </Select>
+          </Field>
+        </div>
+      </div>
+
+      <AppliedFilters items={focused} />
+
       <DataTable
         columns={columns}
         rows={rows}
@@ -107,9 +138,11 @@ function ClientsInner() {
         loading={clients.loading}
         error={clients.error}
         onRetry={clients.refetch}
-        emptyTitle="No clients yet"
-        emptyDescription="Add the first client to start assigning employees to it."
-        emptyAction={<Button size="sm" onClick={() => setCreateOpen(true)}>Add the first client</Button>}
+        emptyTitle={filtersActive ? 'No clients match these filters' : 'No clients yet'}
+        emptyDescription={filtersActive ? undefined : 'Add the first client to start assigning employees to it.'}
+        emptyAction={filtersActive
+          ? <Button variant="secondary" size="sm" onClick={() => setFilters({ status: '', client: '' })}>Clear filters</Button>
+          : <Button size="sm" onClick={() => setCreateOpen(true)}>Add the first client</Button>}
         pageSize={20}
         defaultSortKey="name"
       />

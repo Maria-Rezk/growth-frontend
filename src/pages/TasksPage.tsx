@@ -27,6 +27,10 @@ import { TASK_BOARD, isOverdue } from '@/utils/workflow';
 import { formatWaiting, isInReview, isWaitingLong, needsApprover, userLabel } from '@/utils/taskReview';
 import { TaskPriority, TaskStatus, type Task } from '@/types/domain';
 import { BoardSkeleton } from '@/components/ui/Skeleton';
+import { AppliedFilters, IgnoredLinkFilter, KpiOriginNotice, type AppliedFilter } from '@/components/domain/KpiOrigin';
+import { formatYmdRange, isYmd } from '@/utils/agencyTime';
+import { isOpenTask, matchesTaskDrillDown, type DueRule } from '@/utils/kpiDrillDown';
+import { isUuid } from '@/utils/dashboardFilters';
 
 type ViewMode = 'board' | 'table';
 /** `approvals` is the review queue — what is waiting on *me* — and reads a different endpoint. */
@@ -35,14 +39,14 @@ type AssigneeNameFn = (id?: string | null) => string;
 
 /** Overdue only applies to work someone is still expected to complete. */
 function isTaskOverdue(task: Task): boolean {
-  return isOverdue(task.dueDate) && task.status !== TaskStatus.DONE && task.status !== TaskStatus.CANCELED;
+  return isOverdue(task.dueDate) && isOpenTask(task);
 }
 
 export function TasksPage() {
   return <RequireCompany>{(companyId) => <TasksInner companyId={companyId} />}</RequireCompany>;
 }
 
-const TASK_FILTER_DEFAULTS = { scope: 'all', status: '', priority: '', type: '', search: '', view: 'board' } as const;
+const TASK_FILTER_DEFAULTS = { scope: 'all', status: '', priority: '', type: '', search: '', view: 'board', due: '', dueFrom: '', dueTo: '', lead: '' } as const;
 
 function TasksInner({ companyId }: { companyId: string }) {
   // Filters live in the URL: a filtered list is a shareable link, and a
@@ -57,18 +61,29 @@ function TasksInner({ companyId }: { companyId: string }) {
   const setPriority = (value: string) => setUrlFilters({ priority: value });
   const setType = (value: string) => setUrlFilters({ type: value });
   const setSearch = (value: string) => setUrlFilters({ search: value });
-  const filtersActive = Boolean(status || priority || type || search);
-  const clearFilters = () => setUrlFilters({ status: '', priority: '', type: '', search: '' });
+  // A period needs both ends, in order; anything else is ignored rather than guessed at.
+  const periodValid = isYmd(urlFilters.dueFrom) && isYmd(urlFilters.dueTo) && urlFilters.dueFrom <= urlFilters.dueTo;
+  const due: DueRule = urlFilters.due === 'overdue' || (urlFilters.due === 'period' && periodValid) ? urlFilters.due : '';
+  const lead = urlFilters.lead;
+  const filtersActive = Boolean(status || priority || type || search || due || lead);
+  const clearFilters = () => setUrlFilters({ status: '', priority: '', type: '', search: '', due: '', dueFrom: '', dueTo: '', lead: '' });
   const debouncedSearch = useDebouncedValue(search);
   const [createOpen, setCreateOpen] = useState(false);
 
-  const filters = { status: status || undefined, priority: priority || undefined, type: type || undefined, search: debouncedSearch || undefined };
+  const filters = {
+    status: status || undefined,
+    priority: priority || undefined,
+    type: type || undefined,
+    search: debouncedSearch || undefined,
+    // Narrows the request; `matchesTaskDrillDown` makes it exact. Only a UUID: anything else is a 400.
+    assignedToId: lead && isUuid(lead) ? lead : undefined,
+  };
   // Approvals and drafts are their own lists; the filters and the board/table switch do not apply to them.
   const ownList = scope === 'approvals' || scope === 'drafts';
   const listScope = ownList ? 'all' : scope;
   const tasks = useAsync(
     () => (listScope === 'mine' ? tasksService.listMine(companyId, filters) : tasksService.list(companyId, filters)),
-    [companyId, listScope, status, priority, type, debouncedSearch],
+    [companyId, listScope, status, priority, type, debouncedSearch, lead],
     { queryKey: [...queryKeys.tasks(companyId, filters), listScope], enabled: !ownList },
   );
   const members = useAssignableMembers(companyId);
@@ -101,7 +116,15 @@ function TasksInner({ companyId }: { companyId: string }) {
     };
   }, [members.data, members.loading]);
 
-  const rows = tasks.data ?? [];
+  const { dueFrom, dueTo } = urlFilters;
+  const rows = useMemo(
+    () => (tasks.data ?? []).filter((task) => matchesTaskDrillDown(task, { due, dueFrom, dueTo, lead })),
+    [tasks.data, due, dueFrom, dueTo, lead],
+  );
+  const appliedFilters: AppliedFilter[] = [];
+  if (due === 'overdue') appliedFilters.push({ key: 'due', label: 'Overdue: past due, not done or canceled', onRemove: () => setUrlFilters({ due: '' }) });
+  if (due === 'period') appliedFilters.push({ key: 'due', label: `Open, due ${formatYmdRange(dueFrom, dueTo)}`, onRemove: () => setUrlFilters({ due: '', dueFrom: '', dueTo: '' }) });
+  if (lead) appliedFilters.push({ key: 'lead', label: `Lead: ${assigneeName(lead)}`, onRemove: () => setUrlFilters({ lead: '' }) });
   const alertRows = alertTasks.data ?? [];
   const overdueCount = alertRows.filter(isTaskOverdue).length;
   const highPriorityCount = alertRows.filter((task) => task.priority === TaskPriority.HIGH || task.priority === TaskPriority.URGENT).length;
@@ -129,6 +152,8 @@ function TasksInner({ companyId }: { companyId: string }) {
           </RoleGate>
         }
       />
+
+      <KpiOriginNotice />
 
       <div className="task-alerts kpi-strip">
         <div className="task-alert card">
@@ -192,6 +217,14 @@ function TasksInner({ companyId }: { companyId: string }) {
           </>)}
         </div>
       </div>
+
+      {!ownList && urlFilters.due && !due ? (
+        <IgnoredLinkFilter
+          message="The due-date filter in this link is not valid (it needs a known value and, for a period, a start on or before its end), so it is not applied."
+          onClear={() => setUrlFilters({ due: '', dueFrom: '', dueTo: '' })}
+        />
+      ) : null}
+      {ownList ? null : <AppliedFilters items={appliedFilters} />}
 
       {scope === 'approvals' ? (
         <ApprovalQueue companyId={companyId} compact />

@@ -19,6 +19,13 @@ import { AssignClientModal } from '@/components/admin/employees/AssignClientModa
 import { EmployeeStatusAction } from '@/components/admin/employees/EmployeeStatusAction';
 import { deactivationBlockReason, employeeActionVisibility } from '@/components/admin/employees/employeeStatus';
 import { useAuth } from '@/context/AuthContext';
+import { Field, Select } from '@/components/ui/Fields';
+import { AppliedFilters, KpiOriginNotice, type AppliedFilter } from '@/components/domain/KpiOrigin';
+import { useUrlFilters } from '@/hooks/useDashboardFilters';
+
+const EMPLOYEE_STATUSES = ['ACTIVE', 'INACTIVE', 'SUSPENDED'] as const;
+/** `employee` narrows to one record: the dashboard's "Active employees" tile with an employee selected. */
+const EMPLOYEE_FILTER_DEFAULTS = { status: '', employee: '' } as const;
 
 export function EmployeesPage() {
   return (
@@ -34,6 +41,17 @@ function EmployeesInner() {
   const { user } = useAuth();
   const viewerId = user?.id;
   const allEmployees = employees.data;
+  const [filters, setFilters] = useUrlFilters<Record<keyof typeof EMPLOYEE_FILTER_DEFAULTS, string>>(EMPLOYEE_FILTER_DEFAULTS);
+  // An account without a status is shown as ACTIVE (the badge below); filter the same way.
+  const rows = useMemo(
+    () => (allEmployees ?? []).filter((employee) => (!filters.status || (employee.status ?? 'ACTIVE') === filters.status) && (!filters.employee || employee.id === filters.employee)),
+    [allEmployees, filters.status, filters.employee],
+  );
+  const filtersActive = Boolean(filters.status || filters.employee);
+  const focusedPerson = filters.employee ? allEmployees?.find((employee) => employee.id === filters.employee) : undefined;
+  const focused: AppliedFilter[] = filters.employee
+    ? [{ key: 'employee', label: `Employee: ${focusedPerson?.fullName ?? focusedPerson?.email ?? (employees.loading ? '…' : 'not on the staff list')}`, onRemove: () => setFilters({ employee: '' }) }]
+    : [];
   const [createOpen, setCreateOpen] = useState(false);
   const [editTarget, setEditTarget] = useState<Employee | null>(null);
   const [assignTarget, setAssignTarget] = useState<Employee | null>(null);
@@ -119,16 +137,33 @@ function EmployeesInner() {
         action={<Button size="sm" onClick={() => setCreateOpen(true)}>Add employee</Button>}
       />
 
+      <KpiOriginNotice />
+
+      <div className="toolbar card">
+        <div className="toolbar__filters">
+          <Field label="Status" htmlFor="employee-status-filter">
+            <Select id="employee-status-filter" value={filters.status} onChange={(event) => setFilters({ status: event.target.value })}>
+              <option value="">All statuses</option>
+              {EMPLOYEE_STATUSES.map((status) => <option key={status} value={status}>{humanize(status)}</option>)}
+            </Select>
+          </Field>
+        </div>
+      </div>
+
+      <AppliedFilters items={focused} />
+
       <DataTable
         columns={columns}
-        rows={employees.data ?? []}
+        rows={rows}
         rowKey={(employee) => employee.id}
         loading={employees.loading}
         error={employees.error}
         onRetry={employees.refetch}
-        emptyTitle="No employees yet"
-        emptyDescription="Employees are your team. Add one, then assign them to the clients they work on."
-        emptyAction={<Button size="sm" onClick={() => setCreateOpen(true)}>Add the first employee</Button>}
+        emptyTitle={filtersActive ? 'No employees match these filters' : 'No employees yet'}
+        emptyDescription={filtersActive ? undefined : 'Employees are your team. Add one, then assign them to the clients they work on.'}
+        emptyAction={filtersActive
+          ? <Button variant="secondary" size="sm" onClick={() => setFilters({ status: '', employee: '' })}>Clear filters</Button>
+          : <Button size="sm" onClick={() => setCreateOpen(true)}>Add the first employee</Button>}
         pageSize={20}
         defaultSortKey="employee"
       />

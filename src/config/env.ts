@@ -36,6 +36,17 @@ export function needsNgrokBypass(isDev: boolean, apiBaseUrl: string | undefined,
   return isNgrokUrl(apiBaseUrl) || (isDev && isNgrokUrl(proxyTarget));
 }
 
+/** The value when it names a timezone this runtime knows, otherwise undefined. */
+export function validTimeZone(value: string | undefined): string | undefined {
+  if (!value) return undefined;
+  try {
+    new Intl.DateTimeFormat('en-US', { timeZone: value });
+    return value;
+  } catch {
+    return undefined;
+  }
+}
+
 export const env = {
   apiBaseUrl: rawApiBaseUrl.replace(/\/$/, ''),
   demoMode: import.meta.env.VITE_DEMO_MODE === 'true',
@@ -47,6 +58,12 @@ export const env = {
   */
   arabicEnabled: import.meta.env.VITE_ENABLE_ARABIC === 'true',
   apiTimeoutMs: Number(import.meta.env.VITE_API_TIMEOUT_MS ?? 25000),
+  /*
+    The timezone the operations dashboard counts days in. It must equal the
+    API's DASHBOARD_TIMEZONE (default Asia/Amman), or "Today" here is a
+    different day from "today" on the server.
+  */
+  agencyTimeZone: validTimeZone(import.meta.env.VITE_AGENCY_TIMEZONE) ?? 'Asia/Amman',
   appName: import.meta.env.VITE_APP_NAME ?? 'Solu1ions — Business Development',
   ngrokBypass: needsNgrokBypass(import.meta.env.DEV, rawApiBaseUrl, import.meta.env.VITE_DEV_PROXY_TARGET),
   devTargetsProduction: devTargetsProduction(

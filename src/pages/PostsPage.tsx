@@ -22,6 +22,11 @@ import { StatusBadge } from '@/components/domain/StatusBadges';
 import { useAsync, useMutation } from '@/hooks/useAsync';
 import { useDebouncedValue } from '@/hooks/useDebouncedValue';
 import { useUrlFilters } from '@/hooks/useDashboardFilters';
+import { AppliedFilters, KpiOriginNotice, type AppliedFilter } from '@/components/domain/KpiOrigin';
+import { useAuth } from '@/context/AuthContext';
+import { usersService } from '@/services/users';
+import { matchesPostAuthor } from '@/utils/kpiDrillDown';
+import { isPlatformAdmin } from '@/types/domain';
 import { applyServerFieldErrors } from '@/lib/forms';
 import { contentService } from '@/services/content';
 import { queryKeys } from '@/lib/queryClient';
@@ -69,18 +74,18 @@ export function PostsPage() {
   return <RequireCompany>{(companyId) => <PostsInner companyId={companyId} />}</RequireCompany>;
 }
 
-const POST_FILTER_DEFAULTS = { status: '', search: '', view: 'board' } as const;
+const POST_FILTER_DEFAULTS = { status: '', search: '', view: 'board', createdBy: '' } as const;
 
 function PostsInner({ companyId }: { companyId: string }) {
   // Filters live in the URL so a filtered board is a link, and a reload keeps it.
   const [urlFilters, setUrlFilters] = useUrlFilters<Record<keyof typeof POST_FILTER_DEFAULTS, string>>(POST_FILTER_DEFAULTS);
-  const { status, search } = urlFilters;
+  const { status, search, createdBy } = urlFilters;
   const view = (urlFilters.view === 'table' || urlFilters.view === 'calendar' ? urlFilters.view : 'board') as ViewMode;
   const setStatus = (value: string) => setUrlFilters({ status: value });
   const setSearch = (value: string) => setUrlFilters({ search: value });
   const setView = (value: ViewMode) => setUrlFilters({ view: value });
-  const filtersActive = Boolean(status || search);
-  const clearFilters = () => setUrlFilters({ status: '', search: '' });
+  const filtersActive = Boolean(status || search || createdBy);
+  const clearFilters = () => setUrlFilters({ status: '', search: '', createdBy: '' });
   const debouncedSearch = useDebouncedValue(search);
   const [createOpen, setCreateOpen] = useState(false);
 
@@ -108,7 +113,19 @@ function PostsInner({ companyId }: { companyId: string }) {
   // Counted from the posts themselves: the overview is Account Manager / Client Owner only, and a role without it saw every tile read 0.
   const postsByStatus = allPosts.data ? visibleAll.reduce<Record<string, number>>((counts, post) => ({ ...counts, [post.status]: (counts[post.status] ?? 0) + 1 }), {}) : undefined;
 
-  const rows = visibleToViewer(posts.data ?? [], isClient);
+  // `createdBy` comes from the operations dashboard: its employee filter counts "Waiting on clients" by post author.
+  const rows = visibleToViewer(posts.data ?? [], isClient).filter((post) => matchesPostAuthor(post, createdBy));
+
+  // The author's name, from the staff list the dashboard already loaded. Admin-only, and only fetched when needed.
+  const { user } = useAuth();
+  const staff = useAsync(() => usersService.list(), [], {
+    queryKey: queryKeys.employees,
+    enabled: Boolean(createdBy) && isPlatformAdmin(user?.platformRole),
+  });
+  const authorName = staff.data?.find((person) => person.id === createdBy);
+  const appliedFilters: AppliedFilter[] = createdBy
+    ? [{ key: 'createdBy', label: `Created by ${authorName?.fullName ?? authorName?.email ?? 'the selected employee'}`, onRemove: () => setUrlFilters({ createdBy: '' }) }]
+    : [];
 
   const columns = useMemo<Column<ContentPost>[]>(() => [
     { key: 'title', header: 'Post', sortValue: (post) => post.title, render: (post) => <div><Link className="table-link" to={`/posts/${post.id}`}>{post.title}</Link><p className="muted">{post.platform ?? 'No platform'} · {post.contentType ?? 'Content'}</p></div> },
@@ -129,6 +146,8 @@ function PostsInner({ companyId }: { companyId: string }) {
           </RoleGate>
         }
       />
+
+      <KpiOriginNotice />
 
       <PublishingDue companyId={companyId} posts={visibleAll} onPublished={() => { void allPosts.refetch(); void posts.refetch(); }} />
 
@@ -166,6 +185,8 @@ function PostsInner({ companyId }: { companyId: string }) {
           options={[{ label: 'Board', value: 'board' }, { label: 'Table', value: 'table' }, { label: 'Calendar', value: 'calendar' }]}
         />
       </div>
+
+      {view === 'calendar' ? null : <AppliedFilters items={appliedFilters} />}
 
       {view === 'calendar' ? (
         // The calendar reads every post, not the filtered page: a month with
