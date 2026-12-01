@@ -17,6 +17,16 @@ import { defineConfig, devices } from '@playwright/test';
 */
 const DEMO_PORT = 5175;
 const liveBaseURL = process.env.E2E_LIVE_BASE_URL;
+/*
+  The demo server accepts attachment paths unless told otherwise, so the path
+  flow (create → list → copy) runs end to end; the in-memory demo backend has
+  no version to wait for. `E2E_ATTACHMENT_LINK_PATHS=false` runs the suite as
+  a build pointed at an API older than 5b962b8. Set on process.env so the
+  specs, which run in workers that inherit it, know which one they face.
+*/
+process.env.E2E_ATTACHMENT_LINK_PATHS = process.env.E2E_ATTACHMENT_LINK_PATHS === 'false' ? 'false' : 'true';
+/* The same for the five new roles (5b962b8 and 144564a): offered unless `E2E_NEW_ROLES=false`, which runs the suite as a production build before those migrations. */
+process.env.E2E_NEW_ROLES = process.env.E2E_NEW_ROLES === 'false' ? 'false' : 'true';
 
 export default defineConfig({
   testDir: './e2e',
@@ -49,7 +59,12 @@ export default defineConfig({
   webServer: {
     command: `npx vite --port ${DEMO_PORT} --strictPort`,
     url: `http://localhost:${DEMO_PORT}`,
-    env: { VITE_DEMO_MODE: 'true' },
+    env: {
+      VITE_DEMO_MODE: 'true',
+      VITE_ATTACHMENT_LINK_PATHS: process.env.E2E_ATTACHMENT_LINK_PATHS,
+      VITE_VIDEO_ROLES: process.env.E2E_NEW_ROLES,
+      VITE_SUPPORT_MARKETING_DEV_ROLES: process.env.E2E_NEW_ROLES,
+    },
     reuseExistingServer: !process.env.CI,
     timeout: 120_000,
   },

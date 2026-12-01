@@ -3,6 +3,7 @@ import { Badge, type BadgeTone } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { OptionalMark, Select } from '@/components/ui/Fields';
 import { ChevronDownIcon, ChevronUpIcon, CloseIcon, LockIcon, PlusIcon } from '@/components/ui/icons';
+import { offeredRoles } from '@/config/roleReleases';
 import { useLocale } from '@/context/LocaleContext';
 import { MAX_TASK_ASSIGNEES, type Membership, type Task, type TaskAssignee, type TaskAssigneeRole, type TaskStep, type TaskStepStatus } from '@/types/domain';
 import { formatDateTime } from '@/utils/format';
@@ -219,7 +220,8 @@ export function TaskPeopleField({
                               onChange={(event) => setPerson(stepIndex, personIndex, { role: event.target.value as TaskAssigneeRole | '' })}
                             >
                               <option value="">Choose a role…</option>
-                              {TASK_ASSIGNEE_ROLES.map((role) => (
+                              {/* Gated by backend release; the role a saved step already has always stays. */}
+                              {offeredRoles(TASK_ASSIGNEE_ROLES, [person.role]).map((role) => (
                                 <option key={role} value={role} disabled={roleTaken(person, role)}>{taskRoleLabel(role, lang)}</option>
                               ))}
                             </Select>

@@ -106,10 +106,20 @@ export interface AuthResponse {
 
 export const CompanyMembershipRole = {
   ACCOUNT_MANAGER: 'ACCOUNT_MANAGER',
+  /** Works alongside the account managers, with exactly their rights (backend 144564a). */
+  SUPPORTER: 'SUPPORTER',
   COPYWRITER: 'COPYWRITER',
   DESIGNER: 'DESIGNER',
   /** A Designer who can also create and assign tasks — hands design work to the designers. */
   ART_DIRECTOR: 'ART_DIRECTOR',
+  /** Leads the marketing side, with exactly an Art Director's rights (backend 144564a). */
+  MARKETING_MANAGER: 'MARKETING_MANAGER',
+  /** Cuts and finishes the videos: reels, ads, stories. Same access as a Designer. */
+  VIDEO_EDITOR: 'VIDEO_EDITOR',
+  /** Shoots the footage — on location, at the client, in the studio. Same access as a Designer. */
+  VIDEOGRAPHER: 'VIDEOGRAPHER',
+  /** Builds websites and software for clients: tasks, files and internal attachments, not post content (backend 144564a). */
+  SOFTWARE_DEVELOPER: 'SOFTWARE_DEVELOPER',
   SOCIAL_MEDIA_MANAGER: 'SOCIAL_MEDIA_MANAGER',
   CLIENT_OWNER: 'CLIENT_OWNER',
   CLIENT_REVIEWER: 'CLIENT_REVIEWER',
@@ -451,12 +461,17 @@ export const ATTACHMENT_URL_MAX = 2048;
 export const ATTACHMENT_TEXT_MAX = 5000;
 export const ATTACHMENT_LABEL_MAX = 180;
 /**
- * Whether the API saves a Windows drive or network path as a link. It does
- * not yet: `url` is `@IsUrl({ protocols: ['http', 'https'], require_protocol: true })`
- * on both the attachment POST and `attachmentLinks` at create. Flip this when
- * the API accepts paths; the form, list and tests already handle them.
+ * Whether the API this build talks to saves a Windows drive or network path
+ * as a link.
+ *
+ * Backend `task-draft` 5b962b8 (30 Nov 2026) accepts them on both the
+ * attachment POST and `attachmentLinks` at create (`@IsAttachmentLink`). An
+ * older API refuses them with a 400, so this is set per environment, and only
+ * once the API there runs 5b962b8 or later: `VITE_ATTACHMENT_LINK_PATHS=true`.
+ * Unset or anything else is off — the form then says a path cannot be saved
+ * yet instead of failing on save. Saved paths are shown either way.
  */
-export const ATTACHMENT_LINK_PATHS_ACCEPTED: boolean = false;
+export const ATTACHMENT_LINK_PATHS_ACCEPTED: boolean = import.meta.env.VITE_ATTACHMENT_LINK_PATHS === 'true';
 
 /** Mirrors the API: 25MB per file, 20 attachments per record, 20 ids on a create. */
 export const ATTACHMENT_MAX_BYTES = 25 * 1024 * 1024;
@@ -606,8 +621,13 @@ export type TaskType = (typeof TaskType)[keyof typeof TaskType];
  */
 export const TaskAssigneeRole = {
   ACCOUNT_MANAGER: 'ACCOUNT_MANAGER',
+  SUPPORTER: 'SUPPORTER',
+  MARKETING_MANAGER: 'MARKETING_MANAGER',
   ART_DIRECTOR: 'ART_DIRECTOR',
   DESIGNER: 'DESIGNER',
+  VIDEO_EDITOR: 'VIDEO_EDITOR',
+  VIDEOGRAPHER: 'VIDEOGRAPHER',
+  SOFTWARE_DEVELOPER: 'SOFTWARE_DEVELOPER',
   COPYWRITER: 'COPYWRITER',
   CONTENT_CREATOR: 'CONTENT_CREATOR',
   SOCIAL_MEDIA_MANAGER: 'SOCIAL_MEDIA_MANAGER',
@@ -994,20 +1014,28 @@ export interface CampaignOverview {
 export type InvitationStatus = 'PENDING' | 'ACCEPTED' | 'EXPIRED' | 'CANCELED';
 
 /**
- * Roles that `POST /companies/:companyId/invitations` accepts.
+ * Roles offered on the invitation form (`POST /companies/:companyId/invitations`).
  *
- * Deliberately narrower than `CompanyMembershipRole`. The invite endpoint
- * validates against its own list and 400s on anything else — the API
- * collection pins this with a "Validation Test - Invalid Role" request.
- * Widening this array without widening the backend DTO first will produce
- * options the user can select but the server will refuse.
+ * Narrower than `CompanyMembershipRole` on purpose: an invitation is for
+ * somebody new, so the picker keeps to the roles the product invites people
+ * in as. Only add a role the invitation's database enum
+ * (`company_invitations_role_enum`) carries — anything else is a 500 on save.
+ * VIDEO_EDITOR and VIDEOGRAPHER are in it from backend 5b962b8 (migration
+ * 1790600000000-AddVideoRoles); SUPPORTER, MARKETING_MANAGER and
+ * SOFTWARE_DEVELOPER from 144564a (migration 1790700000000). Both backend
+ * guides of 30 Nov 2026 ask for them on the invitation form.
  *
  * Note this is *not* the same set as the member role-change endpoint
  * (`PATCH /companies/:companyId/members/:membershipId`), which can move an
  * existing member to any role.
  */
 export const INVITABLE_ROLES = [
+  CompanyMembershipRole.SUPPORTER,
   CompanyMembershipRole.ART_DIRECTOR,
+  CompanyMembershipRole.MARKETING_MANAGER,
+  CompanyMembershipRole.VIDEO_EDITOR,
+  CompanyMembershipRole.VIDEOGRAPHER,
+  CompanyMembershipRole.SOFTWARE_DEVELOPER,
   CompanyMembershipRole.CLIENT_REVIEWER,
   CompanyMembershipRole.SALES_AGENT,
 ] as const;

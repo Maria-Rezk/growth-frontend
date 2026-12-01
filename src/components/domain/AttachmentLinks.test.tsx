@@ -26,9 +26,9 @@ function renderList(data: Attachment[]) {
 }
 
 describe('LinkOrNoteForm — the Link field', () => {
-  function setup() {
+  function setup(allowPaths = false) {
     const onAdd = vi.fn().mockResolvedValue(true);
-    render(<LinkOrNoteForm onAdd={onAdd} />);
+    render(<LinkOrNoteForm onAdd={onAdd} allowPaths={allowPaths} />);
     const field = screen.getByLabelText('Link', { exact: true });
     return { onAdd, field, user: userEvent.setup() };
   }
@@ -81,6 +81,74 @@ describe('LinkOrNoteForm — the Link field', () => {
     await user.click(screen.getByRole('button', { name: 'Add link' }));
     expect(onAdd).not.toHaveBeenCalled();
     expect(screen.getByText(/not a web address or a file path/)).toBeInTheDocument();
+  });
+});
+
+describe('LinkOrNoteForm — paths, once the API accepts them (5b962b8)', () => {
+  function setup() {
+    const onAdd = vi.fn().mockResolvedValue(true);
+    render(<LinkOrNoteForm onAdd={onAdd} allowPaths />);
+    const field = screen.getByLabelText('Link', { exact: true });
+    return { onAdd, field, user: userEvent.setup() };
+  }
+  const add = () => screen.getByRole('button', { name: 'Add link' });
+
+  it('says paths are welcome, in the hint and the placeholder', () => {
+    const { field } = setup();
+    expect(field).toHaveAttribute('placeholder', 'example.com/file or Z:\\Folder\\File');
+    expect(screen.getByText(/a path on the network drive/)).toBeInTheDocument();
+  });
+
+  it.each([
+    ['a drive path', 'Z:\\01 - New Server\\Kirby\\Moe\\Dec R'],
+    ['a drive path with forward slashes', 'z:/projects/brief.pdf'],
+    ['a network path', '\\\\server\\shared\\folder\\file.pdf'],
+    ['an Arabic path', 'Z:\\عملاء\\تصميم\\شعار.png'],
+    ['an accented network path', '\\\\serveur\\partagé\\été 2026\\café.pdf'],
+  ])('sends %s exactly as typed, never with a scheme', async (_name, path) => {
+    const { onAdd, field, user } = setup();
+    // paste, not type: user-event reads `\` and `{` as key syntax.
+    await user.click(field);
+    await user.paste(`  ${path}  `);
+    await user.type(screen.getByLabelText(/^Label/), 'Raw footage');
+    await user.click(add());
+    expect(onAdd).toHaveBeenCalledWith({ url: path, label: 'Raw footage' });
+    await waitFor(() => expect(field).toHaveValue(''));
+  });
+
+  it('refuses a malformed path with the reason and keeps what was typed', async () => {
+    const { onAdd, field, user } = setup();
+    await user.click(field);
+    await user.paste('Z:\\bad|name');
+    await user.click(add());
+    expect(onAdd).not.toHaveBeenCalled();
+    expect(screen.getByText('A file path cannot contain < > " | ? * or a second colon.')).toBeInTheDocument();
+    expect(field).toHaveValue('Z:\\bad|name');
+    expect(field).toHaveAttribute('aria-invalid', 'true');
+  });
+
+  it('never cuts a long paste short: a 2,049-character path is refused whole, not saved truncated', async () => {
+    const { onAdd, field, user } = setup();
+    expect(field).not.toHaveAttribute('maxlength');
+    const tooLong = `Z:\\${'a'.repeat(2046)}`;
+    expect(tooLong).toHaveLength(2049);
+    await user.click(field);
+    await user.paste(tooLong);
+    expect(field).toHaveValue(tooLong);
+    await user.click(add());
+    expect(onAdd).not.toHaveBeenCalled();
+    expect(screen.getByText('A link or path can be up to 2,048 characters.')).toBeInTheDocument();
+  });
+
+  it('still refuses javascript:, data: and file: links', async () => {
+    const { onAdd, field, user } = setup();
+    for (const value of ['javascript:alert(1)', 'data:text/html,x', 'file:///C:/x']) {
+      await user.clear(field);
+      await user.click(field);
+      await user.paste(value);
+      await user.click(add());
+    }
+    expect(onAdd).not.toHaveBeenCalled();
   });
 });
 

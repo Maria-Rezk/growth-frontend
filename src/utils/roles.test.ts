@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { CompanyMembershipRole, type Membership } from '@/types/domain';
-import { isClientSideOnly, membershipRoles, rolesLabel } from '@/utils/roles';
+import { AGENCY_ROLES, CLIENT_SIDE_ROLES, ROLE_LABELS_AR, humanizeRole, isClientSideOnly, membershipRoles, rolesLabel } from '@/utils/roles';
+import { INVITABLE_ROLES } from '@/types/domain';
 import { getActiveRoles, hasPermission } from '@/utils/permissions';
 
 function membership(partial: Partial<Membership>): Membership {
@@ -111,5 +112,49 @@ describe('isClientSideOnly', () => {
 
   it('is false for no roles — that is "not set up", not a client', () => {
     expect(isClientSideOnly([])).toBe(false);
+  });
+});
+
+describe('the five roles added on 30 Nov 2026 (backend 5b962b8 and 144564a)', () => {
+  const NEW_ROLES: Array<[CompanyMembershipRole, string, string]> = [
+    [CompanyMembershipRole.SUPPORTER, 'Supporter', 'داعم'],
+    [CompanyMembershipRole.MARKETING_MANAGER, 'Marketing manager', 'مدير التسويق'],
+    [CompanyMembershipRole.VIDEO_EDITOR, 'Video editor', 'محرر فيديو'],
+    [CompanyMembershipRole.VIDEOGRAPHER, 'Videographer', 'مصوّر فيديو'],
+    [CompanyMembershipRole.SOFTWARE_DEVELOPER, 'Software developer', 'مطوّر برمجيات'],
+  ];
+
+  it('are the API values', () => {
+    expect(NEW_ROLES.map(([role]) => role)).toEqual(['SUPPORTER', 'MARKETING_MANAGER', 'VIDEO_EDITOR', 'VIDEOGRAPHER', 'SOFTWARE_DEVELOPER']);
+  });
+
+  it('sit in the agency group in the API’s order, never with the client’s people', () => {
+    expect(AGENCY_ROLES).toEqual([
+      'ACCOUNT_MANAGER', 'SUPPORTER', 'COPYWRITER', 'DESIGNER', 'ART_DIRECTOR', 'MARKETING_MANAGER',
+      'VIDEO_EDITOR', 'VIDEOGRAPHER', 'SOFTWARE_DEVELOPER', 'SOCIAL_MEDIA_MANAGER', 'SALES_AGENT',
+    ]);
+    for (const [role] of NEW_ROLES) {
+      expect(CLIENT_SIDE_ROLES).not.toContain(role);
+      // Staff, not the client portal — the same test the API uses for file access.
+      expect(isClientSideOnly([role])).toBe(false);
+      expect(isClientSideOnly([CompanyMembershipRole.CLIENT_REVIEWER, role])).toBe(false);
+    }
+  });
+
+  it('can each be chosen on an invitation', () => {
+    for (const [role] of NEW_ROLES) expect(INVITABLE_ROLES).toContain(role);
+  });
+
+  it.each(NEW_ROLES)('%s reads "%s", and "%s" in Arabic', (role, english, arabic) => {
+    expect(humanizeRole(role)).toBe(english);
+    expect(ROLE_LABELS_AR[role]).toBe(arabic);
+  });
+
+  it('list together like the other company roles', () => {
+    expect(rolesLabel({ roles: [CompanyMembershipRole.SOFTWARE_DEVELOPER, CompanyMembershipRole.SUPPORTER] })).toBe('Software developer · Supporter');
+  });
+
+  it('pass through the deprecated single `role` too', () => {
+    expect(membershipRoles({ role: CompanyMembershipRole.MARKETING_MANAGER })).toEqual(['MARKETING_MANAGER']);
   });
 });

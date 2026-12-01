@@ -1,4 +1,5 @@
 import { useId } from 'react';
+import { offeredRoles } from '@/config/roleReleases';
 import { useLocale } from '@/context/LocaleContext';
 import type { CompanyMembershipRole } from '@/types/domain';
 import { AGENCY_ROLES, CLIENT_SIDE_ROLES, ROLE_LABELS_AR, humanizeRole } from '@/utils/roles';
@@ -6,8 +7,8 @@ import { AGENCY_ROLES, CLIENT_SIDE_ROLES, ROLE_LABELS_AR, humanizeRole } from '@
 /**
  * Picks the roles somebody holds on one client.
  *
- * Checkboxes rather than a multi-select: there are seven roles, the set is
- * fixed, and a multi-select `<select>` hides what is chosen behind a scroll.
+ * Checkboxes rather than a multi-select: there are only a handful of roles, the
+ * set is fixed, and a multi-select `<select>` hides what is chosen behind a scroll.
  *
  * The agency's own roles and the client's own people are kept in separate
  * groups — mixing "our staff" and "their reviewer" in one flat list makes it
@@ -57,7 +58,9 @@ export function RoleChecklist({
   };
 
   const group = (label: string, roles: CompanyMembershipRole[]) => {
-    const offered = available ? roles.filter((role) => available.includes(role)) : roles;
+    // Roles whose backend release this build has not been told about are not offered — but one the
+    // person already holds stays on screen, so it can be seen and is never dropped by accident.
+    const offered = offeredRoles(available ? roles.filter((role) => available.includes(role)) : roles, value);
     if (!offered.length) return null;
     return (
     <fieldset className="role-checklist__group" disabled={disabled}>

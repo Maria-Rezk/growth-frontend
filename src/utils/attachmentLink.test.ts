@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ATTACHMENT_LINK_PATHS_ACCEPTED, ATTACHMENT_URL_MAX } from '@/types/domain';
 import { attachmentLinkError, classifyStoredLink, parseAttachmentLink } from './attachmentLink';
 import { linkError } from './linkOrNote';
@@ -140,16 +140,49 @@ describe('parseAttachmentLink — Windows paths (once the API accepts them)', ()
   });
 });
 
-describe('parseAttachmentLink — while the API refuses paths', () => {
-  it('is the current setting', () => {
+describe('ATTACHMENT_LINK_PATHS_ACCEPTED — set per environment', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.resetModules();
+  });
+
+  const flagWith = async (value: string) => {
+    vi.resetModules();
+    vi.stubEnv('VITE_ATTACHMENT_LINK_PATHS', value);
+    return (await import('@/types/domain')).ATTACHMENT_LINK_PATHS_ACCEPTED;
+  };
+
+  it('is off in this test run, where the variable is not set', () => {
     expect(ATTACHMENT_LINK_PATHS_ACCEPTED).toBe(false);
   });
 
+  it('is on only for exactly "true"', async () => {
+    expect(await flagWith('true')).toBe(true);
+    for (const value of ['false', '', 'TRUE', '1', 'yes', ' true']) {
+      expect(await flagWith(value), JSON.stringify(value)).toBe(false);
+    }
+  });
+
+  it('sets what the Link field accepts by default', async () => {
+    vi.resetModules();
+    vi.stubEnv('VITE_ATTACHMENT_LINK_PATHS', 'true');
+    const on = await import('./attachmentLink');
+    expect(on.parseAttachmentLink('Z:\\Folder')).toMatchObject({ ok: true, kind: 'drive-path', value: 'Z:\\Folder' });
+  });
+});
+
+describe('parseAttachmentLink — while the API refuses paths (older than 5b962b8)', () => {
+  const off = { allowPaths: false };
+
   it('recognises a path and says it cannot be saved yet, instead of failing on save', () => {
-    const drive = parseAttachmentLink('Z:\\01 - New Server\\Kirby\\Moe\\Dec R');
+    const drive = parseAttachmentLink('Z:\\01 - New Server\\Kirby\\Moe\\Dec R', off);
     expect(drive).toMatchObject({ ok: false, reason: 'path-unsupported' });
-    expect(parseAttachmentLink('\\\\server\\shared\\folder\\file.pdf')).toMatchObject({ ok: false, reason: 'path-unsupported' });
-    expect(attachmentLinkError('Z:\\Folder')).toMatch(/cannot be saved yet/);
+    expect(parseAttachmentLink('\\\\server\\shared\\folder\\file.pdf', off)).toMatchObject({ ok: false, reason: 'path-unsupported' });
+    expect(attachmentLinkError('Z:\\Folder', off)).toMatch(/cannot be saved yet/);
+  });
+
+  it('still names a malformed path as malformed, not as unsupported', () => {
+    expect(parseAttachmentLink('Z:\\bad|name', off)).toMatchObject({ ok: false, reason: 'invalid' });
   });
 
   it('still accepts every web format', () => {
@@ -160,6 +193,81 @@ describe('parseAttachmentLink — while the API refuses paths', () => {
 
   it('asks for something when empty', () => {
     expect(linkError('   ')).toBe('Paste a link or a file path.');
+  });
+});
+
+describe('backend contract — task-draft 5b962b8, guide §1.4 "as tested"', () => {
+  // Every value the backend guide lists, with what the API answers. With paths on, the
+  // frontend must agree on each: accepted here means 201 there, refused here means 400.
+  const accepted201 = [
+    'https://example.com/file',
+    'http://example.com/file',
+    'Z:\\01 - New Server\\Kirby\\Moe\\Dec R',
+    'z:/projects/brief.pdf',
+    '\\\\server\\shared\\folder\\file.pdf',
+    'Z:\\عملاء\\تصميم\\شعار.png',
+    '\\\\serveur\\partagé\\été 2026\\café.pdf',
+  ];
+  const refused400 = [
+    'javascript:alert(1)', 'data:text/html,x',
+    'vbscript:msgbox(1)', 'file:///C:/x',
+    'ftp://x.com', 'mailto:a@b.com',
+    'just words',
+    'Z:\\bad|name', 'Z:\\what?',
+    'Z:relative', '\\\\server',
+    '\\\\.\\pipe\\x', '\\\\?\\C:\\x',
+    '//server/share', `Z:\\${'a'.repeat(ATTACHMENT_URL_MAX - 2)}`,
+  ];
+
+  it.each(accepted201)('accepts %s and sends it unchanged', (input) => {
+    expect(sent(input).value).toBe(input);
+  });
+
+  it.each(refused400)('refuses %s', (input) => {
+    expect(reason(input)).not.toBe('accepted');
+  });
+
+  it('sends example.com/x — a 400 at the API as typed — as https://example.com/x', () => {
+    expect(sent('example.com/x')).toEqual({ ok: true, kind: 'web', value: 'https://example.com/x' });
+  });
+
+  it('applies the 2,048-character limit to paths: 2,048 is saved, 2,049 is not', () => {
+    const at = `Z:\\${'a'.repeat(ATTACHMENT_URL_MAX - 3)}`;
+    expect(at).toHaveLength(ATTACHMENT_URL_MAX);
+    expect(sent(at).value).toBe(at);
+    expect(reason(`${at}a`)).toBe('too-long');
+    const unc = `\\\\server\\share\\${'é'.repeat(ATTACHMENT_URL_MAX - 15)}`;
+    expect(unc).toHaveLength(ATTACHMENT_URL_MAX);
+    expect(sent(unc).value).toBe(unc);
+    expect(reason(`${unc}é`)).toBe('too-long');
+    expect(parseAttachmentLink(`${at}a`, withPaths)).toMatchObject({ error: 'A link or path can be up to 2,048 characters.' });
+  });
+
+  it('trims only the edges of a path — inner spaces, case and slashes stay as typed', () => {
+    expect(sent('  \tZ:\\Client  Files\\Brief FINAL.docx \n').value).toBe('Z:\\Client  Files\\Brief FINAL.docx');
+    expect(sent(' \\\\Server\\Share\\Mixed/Slashes\\ ').value).toBe('\\\\Server\\Share\\Mixed/Slashes\\');
+  });
+
+  it('keeps case: Z:\\Brief and z:\\brief stay two different values, as the API counts duplicates', () => {
+    expect(sent('Z:\\Brief').value).not.toBe(sent('z:\\brief').value);
+  });
+
+  it('refuses control characters and a second colon anywhere in a path', () => {
+    for (const input of ['Z:\\a\u0000b', 'Z:\\a\u0007b', 'Z:\\a\u007fb', 'Z:\\a\tb\\c', 'Z:\\line\nbreak', '\\\\server\\share\\a\u001fb', '\\\\server\\share\\c:\\x', 'Z:\\a:b']) {
+      expect(reason(input), JSON.stringify(input)).toBe('invalid');
+    }
+  });
+
+  it('accepts other Unicode the API accepts: accents, Arabic, CJK, emoji', () => {
+    for (const input of ['Z:\\Ünïcödé\\Ñandú', 'Z:\\عميل\\فيديو ٢٠٢٦\\مونتاج.mp4', '\\\\サーバー\\共有\\資料.pdf', 'Z:\\Reels 🎬\\Final.mov']) {
+      expect(sent(input).value).toBe(input);
+    }
+  });
+
+  it('refuses script and HTML in a path rather than storing markup', () => {
+    for (const input of ['Z:\\<script>alert(1)</script>', 'Z:\\"onmouseover="x', '\\\\server\\share\\<img src=x>']) {
+      expect(reason(input)).toBe('invalid');
+    }
   });
 });
 

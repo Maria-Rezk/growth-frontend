@@ -11,12 +11,16 @@ import { ATTACHMENT_LINK_PATHS_ACCEPTED, ATTACHMENT_URL_MAX } from '@/types/doma
   Nothing else: not a bare word, not a file name, and no other scheme
   (`javascript:`, `data:`, `file:`, `mailto:` …).
 
-  The web rules mirror the API's validator for `url` — class-validator's
-  `@IsUrl({ protocols: ['http', 'https'], require_protocol: true })`, max 2,048
-  characters — so anything accepted here is also accepted on save. File paths
-  are recognised, but the API does not take them yet: until it does
-  (`ATTACHMENT_LINK_PATHS_ACCEPTED`), a path is refused here with a message
-  saying so rather than failing on save.
+  The rules mirror the API's `@IsAttachmentLink` (backend `task-draft`
+  5b962b8, `is-attachment-link.ts`) plus `@MaxLength(2048)`:
+  - web: class-validator's `isURL` with `protocols: ['http', 'https']` and
+    `require_protocol: true`; anything accepted here is accepted on save.
+  - drive path: `Z:\` or `Z:/`; network path: `\\server\share`, the server
+    not `.` or `?`. After `Z:` or the leading `\\`: no `< > " | ? *`,
+    no second `:`, no control character.
+  An API older than 5b962b8 refuses paths, so they are only offered where
+  `ATTACHMENT_LINK_PATHS_ACCEPTED` says the API takes them; elsewhere a path is
+  refused here with a message saying so rather than failing on save.
 */
 
 export type AttachmentLinkKind = 'web' | 'drive-path' | 'network-path';
@@ -59,13 +63,13 @@ const FILE_EXTENSIONS = new Set([
 
 const MESSAGES = {
   empty: 'Paste a link or a file path.',
-  tooLong: `A link can be up to ${ATTACHMENT_URL_MAX} characters.`,
+  tooLong: `A link or path can be up to ${ATTACHMENT_URL_MAX.toLocaleString('en-US')} characters.`,
   unsafe: 'Only web addresses (http or https) and file paths can be added.',
   pathUnsupported: 'File paths cannot be saved yet — the server only accepts web addresses for now. Add the path as a note instead.',
   fileName: 'That looks like a file name. Upload the file, or paste its full link or path.',
   invalid: 'That is not a web address or a file path. Try https://example.com/file or Z:\\Folder\\File.',
   host: 'That web address is missing a domain, like example.com.',
-  path: 'A file path cannot contain < > " | ? or *.',
+  path: 'A file path cannot contain < > " | ? * or a second colon.',
 } as const;
 
 const fail = (reason: Extract<ParsedAttachmentLink, { ok: false }>['reason'], error: string): ParsedAttachmentLink => ({ ok: false, reason, error });
