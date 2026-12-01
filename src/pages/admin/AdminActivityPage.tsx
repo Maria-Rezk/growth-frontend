@@ -30,7 +30,7 @@ const ENTITY_TYPES = ['POST', 'TASK', 'LEAD', 'CAMPAIGN', 'CLIENT', 'USER', 'MEM
  * the URL, so a filtered audit trail is a link someone can send.
  */
 export function AdminActivityPage() {
-  const { filters, setFilters, resetFilters } = useDashboardFilters();
+  const { filters, ignored, setFilters, resetFilters, today } = useDashboardFilters();
   const [actorId, setActorId] = useUrlParam('userId');
   const [entityType, setEntityType] = useUrlParam('entityType');
 
@@ -46,7 +46,7 @@ export function AdminActivityPage() {
         action={<ButtonLink to={appRoutes.adminDashboard} variant="secondary" size="sm">Back to dashboard</ButtonLink>}
       />
 
-      <AdminFilterBar filters={filters} onChange={setFilters} onReset={resetFilters} />
+      <AdminFilterBar filters={filters} today={today} ignored={ignored} onChange={setFilters} onReset={resetFilters} />
 
       <FilterBar>
         <div className="admin-filter-bar__fields">

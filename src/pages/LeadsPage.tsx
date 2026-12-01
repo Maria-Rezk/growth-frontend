@@ -36,6 +36,10 @@ import { AssigneeOptions } from '@/components/domain/AssigneeOptions';
 import { assigneeUserId, assigneeValueFor } from '@/utils/assigneeOptions';
 import { contactLinks, followUpBucket, isAdrift, isOpenLead, looksLikeDuplicate, type FollowUpBucket } from '@/utils/leadFollowUp';
 import { formatWaiting } from '@/utils/taskReview';
+import { AppliedFilters, IgnoredLinkFilter, KpiOriginNotice, type AppliedFilter } from '@/components/domain/KpiOrigin';
+import { formatYmdRange, isYmd } from '@/utils/agencyTime';
+import { isUuid } from '@/utils/dashboardFilters';
+import { matchesLeadFollowUp } from '@/utils/kpiDrillDown';
 
 const STATUS_OPTIONS = Object.values(LeadStatus);
 const SOURCE_OPTIONS = Object.values(LeadSource);
@@ -75,9 +79,10 @@ export function LeadsPage() {
   );
 }
 
-const LEAD_FILTER_DEFAULTS = { status: '', source: '', search: '', view: 'pipeline', page: '1', scope: 'all', due: '' } as const;
+const LEAD_FILTER_DEFAULTS = { status: '', source: '', search: '', view: 'pipeline', page: '1', scope: 'all', due: '', dueFrom: '', dueTo: '', assignee: '' } as const;
 type Scope = 'all' | 'mine';
-type DueFilter = '' | 'overdue' | 'today' | 'week' | 'none';
+/** `period` is the dashboard's "Follow-ups today": due between `dueFrom` and `dueTo`, agency timezone. */
+type DueFilter = '' | 'overdue' | 'today' | 'week' | 'none' | 'period';
 
 function LeadsInner({ companyId }: { companyId: string }) {
   // Filters and the page live in the URL so a filtered pipeline is a link,
@@ -85,30 +90,47 @@ function LeadsInner({ companyId }: { companyId: string }) {
   const [urlFilters, setUrlFilters] = useUrlFilters<Record<keyof typeof LEAD_FILTER_DEFAULTS, string>>(LEAD_FILTER_DEFAULTS);
   const { status, source, search } = urlFilters;
   const scope = (urlFilters.scope === 'mine' ? 'mine' : 'all') as Scope;
-  const due = (['overdue', 'today', 'week', 'none'].includes(urlFilters.due) ? urlFilters.due : '') as DueFilter;
+  const { dueFrom, dueTo, assignee } = urlFilters;
+  const periodValid = isYmd(dueFrom) && isYmd(dueTo) && dueFrom <= dueTo;
+  const due = (['overdue', 'today', 'week', 'none'].includes(urlFilters.due) || (urlFilters.due === 'period' && periodValid) ? urlFilters.due : '') as DueFilter;
   const { userId } = useTaskActor();
   const view = (urlFilters.view === 'table' ? 'table' : 'pipeline') as ViewMode;
   const page = Math.max(1, Number.parseInt(urlFilters.page, 10) || 1);
   const setPage = (value: number) => setUrlFilters({ page: String(value) });
   const setScope = (value: Scope) => setUrlFilters({ scope: value, page: '1' });
-  const setDue = (value: DueFilter) => setUrlFilters({ due: value, page: '1' });
+  const setDue = (value: DueFilter) => setUrlFilters({ due: value, dueFrom: '', dueTo: '', page: '1' });
   const debouncedSearch = useDebouncedValue(search);
   const [createOpen, setCreateOpen] = useState(false);
 
   const pageSize = view === 'pipeline' ? PIPELINE_PAGE_SIZE : TABLE_PAGE_SIZE;
-  const filters = {
+  // A named owner (from a dashboard link) wins over "My leads". Only a UUID reaches the API: anything else is a 400.
+  const assignedToId = assignee && isUuid(assignee) ? assignee : scope === 'mine' && userId ? userId : undefined;
+  const listFilters = {
     status: status || undefined,
     source: source || undefined,
     search: debouncedSearch || undefined,
-    assignedToId: scope === 'mine' && userId ? userId : undefined,
-    limit: pageSize,
-    offset: (page - 1) * pageSize,
+    assignedToId,
   };
+  const filters = { ...listFilters, limit: pageSize, offset: (page - 1) * pageSize };
 
   const leads = useAsync(
     () => leadsService.listPaged(companyId, filters),
-    [companyId, status, source, debouncedSearch, page, view],
-    { queryKey: queryKeys.leads(companyId, filters) },
+    [companyId, status, source, debouncedSearch, page, view, assignedToId],
+    { queryKey: queryKeys.leads(companyId, filters), enabled: !due },
+  );
+
+  /*
+    A follow-up filter needs every matching lead, not one server page: the
+    API cannot filter by follow-up date, and filtering a fetched page of 25
+    showed only that page's matches. Page 1 could read "no leads" while page
+    3 held the overdue ones, and the pager counted leads the filter had
+    removed. With a follow-up filter on, the list is read in full (with the
+    field filters) and paged here.
+  */
+  const dueLeads = useAsync(
+    () => leadsService.list(companyId, listFilters),
+    [companyId, status, source, debouncedSearch, assignedToId],
+    { queryKey: [...queryKeys.leads(companyId, listFilters), 'due-filter'], enabled: Boolean(due) },
   );
 
   /*
@@ -153,7 +175,8 @@ function LeadsInner({ companyId }: { companyId: string }) {
   const setSourceFilter = (value: string) => setUrlFilters({ source: value, page: '1' });
   const setSearchFilter = (value: string) => setUrlFilters({ search: value, page: '1' });
   const setViewMode = (value: ViewMode) => setUrlFilters({ view: value, page: '1' });
-  const clearFilters = () => setUrlFilters({ status: '', source: '', search: '', page: '1' });
+  const filtersActive = Boolean(status || source || search || due || assignee);
+  const clearFilters = () => setUrlFilters({ status: '', source: '', search: '', due: '', dueFrom: '', dueTo: '', assignee: '', page: '1' });
 
   const assigneeName = useMemo<AssigneeNameFn>(() => {
     const map = new Map<string, string>();
@@ -166,12 +189,20 @@ function LeadsInner({ companyId }: { companyId: string }) {
     };
   }, [members.data, members.loading]);
 
-  const fetched = leads.data?.items ?? [];
-  const rows = due
-    ? fetched.filter((lead) => (due === 'none' ? isAdrift(lead) : followUpBucket(lead) === due))
-    : fetched;
-  const total = leads.data?.total ?? rows.length;
+  const list = due ? dueLeads : leads;
+  const dueRows = (dueLeads.data ?? []).filter((lead) => {
+    if (assignee && lead.assignedToId !== assignee) return false;
+    if (due === 'none') return isAdrift(lead);
+    if (due === 'period' || due === 'overdue') return matchesLeadFollowUp(lead, { due, dueFrom, dueTo });
+    return followUpBucket(lead) === due;
+  });
+  const rows = due ? dueRows.slice((page - 1) * pageSize, page * pageSize) : leads.data?.items ?? [];
+  const total = due ? dueRows.length : leads.data?.total ?? rows.length;
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
+
+  const appliedFilters: AppliedFilter[] = [];
+  if (due === 'period') appliedFilters.push({ key: 'due', label: `Open, follow-up due ${formatYmdRange(dueFrom, dueTo)}`, onRemove: () => setDue('') });
+  if (assignee) appliedFilters.push({ key: 'assignee', label: `Assigned to ${assigneeName(assignee)}`, onRemove: () => setUrlFilters({ assignee: '', page: '1' }) });
 
   const columns = useMemo<Column<Lead>[]>(() => [
     { key: 'name', header: 'Lead', sortValue: (lead) => lead.name, render: (lead) => <div><Link className="table-link" to={`/leads/${lead.id}`}>{lead.name}</Link><p className="muted">{lead.email ?? lead.phone ?? 'No contact'}</p></div> },
@@ -208,6 +239,8 @@ function LeadsInner({ companyId }: { companyId: string }) {
           </span>
         }
       />
+
+      <KpiOriginNotice />
 
       <div className="task-alerts task-alerts--4 kpi-strip">
         <DueTile label="Overdue" value={followUp.overdue} tone="danger" active={due === 'overdue'} onClick={() => setDue(due === 'overdue' ? '' : 'overdue')} helper="Follow-up date has passed." loading={allLeads.loading} />
@@ -278,15 +311,23 @@ function LeadsInner({ companyId }: { companyId: string }) {
         </div>
       </div>
 
+      {urlFilters.due && !due ? (
+        <IgnoredLinkFilter
+          message="The follow-up filter in this link is not valid (it needs a known value and, for a period, a start on or before its end), so it is not applied."
+          onClear={() => setUrlFilters({ due: '', dueFrom: '', dueTo: '', page: '1' })}
+        />
+      ) : null}
+      <AppliedFilters items={appliedFilters} />
+
       {view === 'pipeline' ? (
         <PipelineView
-          loading={leads.loading}
-          refreshing={leads.refreshing}
-          error={leads.error}
+          loading={list.loading}
+          refreshing={list.refreshing}
+          error={list.error}
           rows={rows}
-          onRetry={leads.refetch}
+          onRetry={list.refetch}
           assigneeName={assigneeName}
-          filtersActive={Boolean(status || source || search)}
+          filtersActive={filtersActive}
           onClearFilters={clearFilters}
           onCreate={() => setCreateOpen(true)}
           page={page}
@@ -299,12 +340,12 @@ function LeadsInner({ companyId }: { companyId: string }) {
             columns={columns}
             rows={rows}
             rowKey={(lead) => lead.id}
-            loading={leads.loading}
-            error={leads.error}
-            onRetry={leads.refetch}
-            emptyTitle={status || source || search ? 'No leads match these filters' : 'No leads yet'}
-            emptyDescription={status || source || search ? undefined : 'Every enquiry from social, the website or a referral becomes a lead here, with a follow-up date so nothing goes cold.'}
-            emptyAction={status || source || search
+            loading={list.loading}
+            error={list.error}
+            onRetry={list.refetch}
+            emptyTitle={filtersActive ? 'No leads match these filters' : 'No leads yet'}
+            emptyDescription={filtersActive ? undefined : 'Every enquiry from social, the website or a referral becomes a lead here, with a follow-up date so nothing goes cold.'}
+            emptyAction={filtersActive
               ? <Button variant="secondary" size="sm" onClick={clearFilters}>Clear filters</Button>
               : <RoleGate permission="leads:manage"><Button size="sm" onClick={() => setCreateOpen(true)}>Add the first lead</Button></RoleGate>}
             defaultSortKey="name"

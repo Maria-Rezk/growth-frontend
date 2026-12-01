@@ -52,7 +52,7 @@ const DEEP_DIVE_TABS: Array<{ label: string; value: DeepDive }> = [
  */
 export function AdminDashboardPage() {
   const { user } = useAuth();
-  const { filters, setFilters, resetFilters } = useDashboardFilters();
+  const { filters, ignored, setFilters, resetFilters, today } = useDashboardFilters();
   const [deepDive, setDeepDive] = useState<DeepDive>('team');
   const [overdueLeadsOpen, setOverdueLeadsOpen] = useState(false);
   const attentionRef = useRef<HTMLDivElement>(null);
@@ -113,13 +113,9 @@ export function AdminDashboardPage() {
         <SystemHealthStrip />
       </SuperAdminOnly>
 
-      <AdminFilterBar filters={filters} onChange={setFilters} onReset={resetFilters} />
+      <AdminFilterBar filters={filters} today={today} ignored={ignored} onChange={setFilters} onReset={resetFilters} />
 
-      <KpiRow
-        filters={sharedFilters}
-        onShowAttention={showAttention}
-        onShowOverdueLeads={() => setOverdueLeadsOpen(true)}
-      />
+      <KpiRow filters={sharedFilters} today={today} />
 
       <div className="dashboard-grid dashboard-grid--senior" ref={attentionRef}>
         <AttentionFeed filters={sharedFilters} />

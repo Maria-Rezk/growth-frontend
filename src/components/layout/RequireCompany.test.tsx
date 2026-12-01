@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { useState } from 'react';
+import { MemoryRouter, useLocation } from 'react-router-dom';
 import type { Company, SessionMembership } from '@/types/domain';
 
 let platformRole = 'USER';
@@ -46,14 +47,23 @@ function Switcher() {
   return null;
 }
 
-const page = () => (
-  <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-    <CompanyProvider>
-      <Switcher />
-      <RequireCompany>{(companyId) => <Page companyId={companyId} />}</RequireCompany>
-    </CompanyProvider>
-  </QueryClientProvider>
+const page = (url = '/tasks') => (
+  <MemoryRouter initialEntries={[url]}>
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <CompanyProvider>
+        <Switcher />
+        <RequireCompany>{(companyId) => <Page companyId={companyId} />}</RequireCompany>
+        <LocationProbe />
+      </CompanyProvider>
+    </QueryClientProvider>
+  </MemoryRouter>
 );
+
+/** The query string the page ended up on. */
+function LocationProbe() {
+  const location = useLocation();
+  return <span data-testid="search">{location.search}</span>;
+}
 
 beforeEach(() => {
   window.localStorage.setItem('growth.activeCompanyId', 'A');
@@ -104,5 +114,39 @@ describe('RequireCompany', () => {
     // Same page, new client: Alpha's half-typed draft must not follow the person into Beta.
     expect(screen.getByTestId('client').textContent).toBe('B');
     expect((screen.getByLabelText('draft') as HTMLInputElement).value).toBe('');
+  });
+
+  it('a ?client= link switches to that client before the page renders, then drops the parameter', async () => {
+    myMemberships = [held(A), held(B)];
+    const seen: string[] = [];
+    function Recorder({ companyId }: { companyId: string }) {
+      seen.push(companyId);
+      return <span data-testid="client">{companyId}</span>;
+    }
+    render(
+      <MemoryRouter initialEntries={['/tasks?client=B&due=overdue']}>
+        <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+          <CompanyProvider>
+            <RequireCompany>{(companyId) => <Recorder companyId={companyId} />}</RequireCompany>
+            <LocationProbe />
+          </CompanyProvider>
+        </QueryClientProvider>
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => expect(screen.getByTestId('client').textContent).toBe('B'));
+    // The page never mounted for the previously active client, so it never fetched Alpha's data.
+    expect(seen).not.toContain('A');
+    expect(screen.getByTestId('search').textContent).toBe('?due=overdue');
+    expect(window.localStorage.getItem('growth.activeCompanyId')).toBe('B');
+  });
+
+  it('refuses a ?client= the person cannot reach, says so, and stays where they were', async () => {
+    myMemberships = [held(A), held(B)];
+    render(page('/tasks?client=Z'));
+
+    await waitFor(() => expect(screen.getByTestId('client').textContent).toBe('A'));
+    expect(screen.getByText(/link was for a client you cannot open/i)).not.toBeNull();
+    expect(screen.getByTestId('search').textContent).toBe('');
   });
 });
