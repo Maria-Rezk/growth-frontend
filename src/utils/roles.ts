@@ -43,16 +43,26 @@ export function humanizeRole(role: CompanyMembershipRole): string {
  */
 export const AGENCY_ROLES: CompanyMembershipRole[] = [
   CompanyMembershipRole.ACCOUNT_MANAGER,
+  CompanyMembershipRole.SUPPORTER,
   CompanyMembershipRole.COPYWRITER,
   CompanyMembershipRole.DESIGNER,
   CompanyMembershipRole.ART_DIRECTOR,
+  CompanyMembershipRole.MARKETING_MANAGER,
+  CompanyMembershipRole.VIDEO_EDITOR,
+  CompanyMembershipRole.VIDEOGRAPHER,
+  CompanyMembershipRole.SOFTWARE_DEVELOPER,
   CompanyMembershipRole.SOCIAL_MEDIA_MANAGER,
   CompanyMembershipRole.SALES_AGENT,
 ];
 
 /** Arabic names, for the pickers that show a role beside its English label. Roles without one show English only. */
 export const ROLE_LABELS_AR: Partial<Record<CompanyMembershipRole, string>> = {
+  [CompanyMembershipRole.SUPPORTER]: 'داعم',
   [CompanyMembershipRole.ART_DIRECTOR]: 'المدير الفني',
+  [CompanyMembershipRole.MARKETING_MANAGER]: 'مدير التسويق',
+  [CompanyMembershipRole.VIDEO_EDITOR]: 'محرر فيديو',
+  [CompanyMembershipRole.VIDEOGRAPHER]: 'مصوّر فيديو',
+  [CompanyMembershipRole.SOFTWARE_DEVELOPER]: 'مطوّر برمجيات',
 };
 
 export const CLIENT_SIDE_ROLES: CompanyMembershipRole[] = [

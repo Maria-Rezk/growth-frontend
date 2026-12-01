@@ -29,6 +29,7 @@ import {
   type Membership,
 } from '@/types/domain';
 import { RoleChecklist, RolePills } from '@/components/domain/RoleChecklist';
+import { canOfferRole } from '@/config/roleReleases';
 import { humanizeRole, membershipRoles, rolesLabel } from '@/utils/roles';
 import { formatDateTime, humanize } from '@/utils/format';
 import { useDiscardGuard } from '@/hooks/useDiscardGuard';
@@ -270,7 +271,9 @@ const inviteSchema = z.object({
   email: z.string().trim().email('Enter a valid email address.'),
   // One role: the invitation endpoint takes a single `role` (and rejects `roles`).
   // Further roles are added from the members table once they have joined.
-  role: z.enum(INVITABLE_ROLES, { errorMap: () => ({ message: 'Pick a role.' }) }),
+  role: z.enum(INVITABLE_ROLES, { errorMap: () => ({ message: 'Pick a role.' }) })
+    // A role whose backend release this build has not been told about is never sent: that API would refuse it.
+    .refine((role) => canOfferRole(role), { message: 'Pick a role.' }),
 });
 
 type InviteForm = z.infer<typeof inviteSchema>;
@@ -376,7 +379,7 @@ function InviteModal({ open, companyId, onClose }: { open: boolean; companyId: s
             error={form.formState.errors.role?.message}
           >
             <Select id="invite-role" {...form.register('role')}>
-              {INVITABLE_ROLES.map((role) => <option key={role} value={role}>{humanizeRole(role)}</option>)}
+              {INVITABLE_ROLES.filter((role) => canOfferRole(role)).map((role) => <option key={role} value={role}>{humanizeRole(role)}</option>)}
             </Select>
           </Field>
           {create.error ? <p className="error-box" role="alert">{create.error}</p> : null}

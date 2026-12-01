@@ -1,5 +1,7 @@
 # Backend handoff — attachment links: accept Windows file paths
 
+> **Resolved — 30 November 2026.** Shipped in backend `task-draft` `5b962b8` exactly as requested (exact-match duplicates kept). Frontend follow-up: `docs/backend-handoff-link-paths-and-video-roles.md`; the flag is now `VITE_ATTACHMENT_LINK_PATHS`, set per environment once that environment's API runs `5b962b8` or later.
+
 **For:** Backend · **From:** Frontend · **Date:** 29 November 2026
 **Backend source read:** `manaf88/CRM-PLATFORM`, branch `task-draft` (read-only)
 **Frontend state:** branch `fix/task-attachment-links` (from `origin/develop` at `6e07f83`)

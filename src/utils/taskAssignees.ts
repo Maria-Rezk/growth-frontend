@@ -1,5 +1,6 @@
 import { TaskAssigneeRole, type CompanyMembershipRole, type Membership, type Task, type TaskAssignee, type TaskAssigneeInput, type TaskStepStatus } from '@/types/domain';
 import type { AppLanguage } from '@/i18n/messages';
+import { canOfferRole } from '@/config/roleReleases';
 import { membershipRoles } from '@/utils/roles';
 import { compareNames } from '@/utils/sort';
 
@@ -25,13 +26,18 @@ export function newPersonRow(userId = '', role: TaskAssigneeRole | '' = ''): Tas
   return { key: `person-${rowSeed}`, userId, role, approverId: '' };
 }
 
-/** The seven task roles, in the order pickers and lists show them. */
+/** The task roles, in the order pickers and lists show them (the API's enum order). */
 export const TASK_ASSIGNEE_ROLES: readonly TaskAssigneeRole[] = Object.values(TaskAssigneeRole);
 
 const LABELS: Record<TaskAssigneeRole, { en: string; ar: string }> = {
   ACCOUNT_MANAGER: { en: 'Account Manager', ar: 'مدير الحساب' },
+  SUPPORTER: { en: 'Supporter', ar: 'داعم' },
+  MARKETING_MANAGER: { en: 'Marketing Manager', ar: 'مدير التسويق' },
   ART_DIRECTOR: { en: 'Art Director', ar: 'المدير الفني' },
   DESIGNER: { en: 'Designer', ar: 'المصمّم' },
+  VIDEO_EDITOR: { en: 'Video Editor', ar: 'محرر فيديو' },
+  VIDEOGRAPHER: { en: 'Videographer', ar: 'مصوّر فيديو' },
+  SOFTWARE_DEVELOPER: { en: 'Software Developer', ar: 'مطوّر برمجيات' },
   COPYWRITER: { en: 'Copywriter', ar: 'كاتب المحتوى' },
   CONTENT_CREATOR: { en: 'Content Creator', ar: 'صانع المحتوى' },
   SOCIAL_MEDIA_MANAGER: { en: 'Social Media Manager', ar: 'مدير السوشال ميديا' },
@@ -59,13 +65,14 @@ export function taskRolesLabel(roles: readonly string[], lang: AppLanguage = 'en
  * The task role to pre-pick for a person: their first company role that is
  * also a task role. None for somebody whose company roles have no match — the
  * user picks one, and CONTENT_CREATOR never has a company role behind it.
+ * Only a role the task-role dropdown offers (see `canOfferRole`) is pre-picked.
  */
 export function suggestTaskRole(
   member: Pick<Membership, 'roles' | 'role'> | null | undefined,
   /** Roles to skip — ones this person already plays on the task. */
   exclude: ReadonlySet<string> = new Set(),
 ): TaskAssigneeRole | undefined {
-  return membershipRoles(member).find((role): role is CompanyMembershipRole & TaskAssigneeRole => isTaskAssigneeRole(role) && !exclude.has(role));
+  return membershipRoles(member).find((role): role is CompanyMembershipRole & TaskAssigneeRole => isTaskAssigneeRole(role) && canOfferRole(role) && !exclude.has(role));
 }
 
 export function assigneeName(row: Pick<TaskAssignee, 'userId' | 'user'>): string {
