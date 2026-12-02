@@ -172,3 +172,144 @@ describe('401 → refresh → retry', () => {
     expect(calls).toEqual(['GET /tasks', 'POST /auth/refresh', 'GET /tasks']);
   });
 });
+
+/*
+  F-8: two tabs refreshing at the same moment. The API rotates a single
+  refresh token per user, so the second of two simultaneous refreshes signs
+  the user out everywhere. The refresh queues on a Web Lock shared by every
+  tab; these tests stand in a minimal lock manager for jsdom, which has none.
+*/
+describe('refresh across tabs (F-8)', () => {
+  function fakeLocks() {
+    const held: string[] = [];
+    let queue: Promise<unknown> = Promise.resolve();
+    const request = vi.fn((name: string, _options: unknown, callback: () => Promise<unknown>) => {
+      const run = queue.then(async () => {
+        held.push(name);
+        try {
+          return await callback();
+        } finally {
+          held.splice(held.indexOf(name), 1);
+        }
+      });
+      queue = run.catch(() => undefined);
+      return run;
+    });
+    return { request, held };
+  }
+
+  function installLocks(locks: unknown) {
+    Object.defineProperty(navigator, 'locks', { value: locks, configurable: true });
+  }
+
+  it('refreshes inside the shared lock', async () => {
+    const locks = fakeLocks();
+    installLocks(locks);
+    let heldDuringRefresh: string[] = [];
+    const { refreshSession, REFRESH_LOCK_NAME } = await boot({
+      'POST /auth/refresh': () => {
+        heldDuringRefresh = [...locks.held];
+        return [200, { accessToken: 'fresh' }];
+      },
+    });
+
+    await expect(refreshSession()).resolves.toBe('fresh');
+    expect(locks.request).toHaveBeenCalledTimes(1);
+    expect(locks.request.mock.calls[0][0]).toBe(REFRESH_LOCK_NAME);
+    expect(heldDuringRefresh).toEqual([REFRESH_LOCK_NAME]);
+    installLocks(undefined);
+  });
+
+  it('still refreshes when the lock manager refuses', async () => {
+    installLocks({ request: vi.fn(() => Promise.reject(new DOMException('denied', 'SecurityError'))) });
+    const { refreshSession, calls } = await boot({
+      'POST /auth/refresh': () => [200, { accessToken: 'fresh' }],
+    });
+
+    await expect(refreshSession()).resolves.toBe('fresh');
+    expect(calls).toEqual(['POST /auth/refresh']);
+    installLocks(undefined);
+  });
+
+  it('refreshes without a lock where the browser has none', async () => {
+    installLocks(undefined);
+    const { refreshSession, calls } = await boot({
+      'POST /auth/refresh': () => [200, { accessToken: 'fresh' }],
+    });
+
+    await expect(refreshSession()).resolves.toBe('fresh');
+    expect(calls).toEqual(['POST /auth/refresh']);
+  });
+});
+
+describe('two tabs, one rotating refresh cookie (F-8)', () => {
+  /*
+    A server that keeps one refresh token per user and rotates it, as the API
+    does: a refresh carrying any other token is refused. The cookie jar is
+    shared by both "tabs", like a browser's. Each tab is its own copy of
+    http.ts with its own `refreshInFlight`, so only the cross-tab lock can
+    keep the two refreshes apart.
+  */
+  async function twoTabs(withLock: boolean) {
+    let serverToken = 'cookie-1';
+    let jar = 'cookie-1';
+    let issued = 0;
+    const refused: string[] = [];
+    const tab = async () => {
+      vi.resetModules();
+      const axios = (await import('axios')).default;
+      axios.defaults.adapter = async (config: AxiosRequestConfig): Promise<AxiosResponse> => {
+        const sent = jar; // the browser attaches the cookie it holds now
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        const ok = sent === serverToken;
+        if (ok) {
+          issued += 1;
+          serverToken = `cookie-${issued + 1}`;
+          jar = serverToken;
+        } else {
+          refused.push(sent);
+        }
+        const status = ok ? 200 : 401;
+        const response: AxiosResponse = { status, statusText: String(status), data: ok ? { accessToken: `token-${issued}` } : {}, headers: {}, config: config as AxiosResponse['config'] };
+        if (!ok) {
+          const error = new Error('refused') as AxiosError;
+          error.isAxiosError = true;
+          error.response = response;
+          error.config = config as AxiosError['config'];
+          error.toJSON = () => ({});
+          throw error;
+        }
+        return response;
+      };
+      return import('./http');
+    };
+
+    let queue: Promise<unknown> = Promise.resolve();
+    const locks = {
+      request: (_name: string, _options: unknown, callback: () => Promise<unknown>) => {
+        const run = queue.then(callback);
+        queue = run.catch(() => undefined);
+        return run;
+      },
+    };
+    Object.defineProperty(navigator, 'locks', { value: withLock ? locks : undefined, configurable: true });
+
+    const first = await tab();
+    const second = await tab();
+    const results = await Promise.all([first.refreshSession(), second.refreshSession()]);
+    Object.defineProperty(navigator, 'locks', { value: undefined, configurable: true });
+    return { results, refused };
+  }
+
+  it('without a shared lock the second tab is refused (the defect)', async () => {
+    const { results, refused } = await twoTabs(false);
+    expect(results.filter((token) => token === null)).toHaveLength(1);
+    expect(refused).toEqual(['cookie-1']);
+  });
+
+  it('with the lock both tabs stay signed in', async () => {
+    const { results, refused } = await twoTabs(true);
+    expect(results).toEqual(['token-1', 'token-2']);
+    expect(refused).toEqual([]);
+  });
+});
