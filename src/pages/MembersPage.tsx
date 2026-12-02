@@ -4,6 +4,7 @@ import { useForm } from 'react-hook-form';
 import toast from 'react-hot-toast';
 import { z } from 'zod';
 import { RequireCompany } from '@/components/layout/RequireCompany';
+import { useAuth } from '@/context/AuthContext';
 import { useCompany } from '@/context/CompanyContext';
 import { usePermission } from '@/hooks/usePermission';
 import { useConfirm } from '@/components/ui/ConfirmDialog';
@@ -15,6 +16,8 @@ import { Modal } from '@/components/ui/Modal';
 import { Badge } from '@/components/ui/Badge';
 import { EmptyState, ErrorState } from '@/components/ui/State';
 import { RoleGate } from '@/components/domain/RoleGate';
+import { MemberHoldingsNotice } from '@/components/domain/MemberHoldingsNotice';
+import { isPolicyOn } from '@/config/pendingPolicies';
 import { useAsync, useMutation } from '@/hooks/useAsync';
 import { applyServerFieldErrors } from '@/lib/forms';
 import { invitationAcceptUrl } from '@/config/appRoutes';
@@ -51,11 +54,15 @@ export function MembersPage() {
 
 function MembersInner({ companyId }: { companyId: string }) {
   const { refreshMemberships } = useCompany();
+  const { user } = useAuth();
+  const currentUserId = user?.id ?? null;
   const confirm = useConfirm();
   // Inviting and removing: Account Manager, or a platform admin (who passes every company check).
   const canManage = usePermission('members:manage');
   // PATCH /members (roles, suspend) is admin-only; an Account Manager can invite and remove.
   const isAdmin = usePermission('members:administer');
+  // The leads half of the removal check is read only by whoever works the pipeline.
+  const canSeeLeads = usePermission('leads:manage');
   const members = useAsync(
     () => companiesService.members(companyId),
     [companyId],
@@ -73,7 +80,8 @@ function MembersInner({ companyId }: { companyId: string }) {
     invalidateKeys: [queryKeys.companyMembers(companyId)],
   });
   const removeMember = useMutation(companiesService.removeMember, {
-    invalidateKeys: [queryKeys.companyMembers(companyId)],
+    // The responsibility matrix and every assignee picker read the active staff list too.
+    invalidateKeys: [queryKeys.companyMembers(companyId), queryKeys.companyStaff(companyId)],
   });
   const [inviteOpen, setInviteOpen] = useState(false);
   // One row's roles open at a time; every other row reads as pills.
@@ -153,14 +161,45 @@ function MembersInner({ companyId }: { companyId: string }) {
           );
         }
         if (!canManage || member.status !== 'ACTIVE') return null;
+        const isSelf = Boolean(currentUserId) && member.userId === currentUserId;
+        /*
+          Your own row. Whether you may remove yourself is PO-03, not yet
+          approved (config/pendingPolicies.ts). With the switch on, nothing is
+          offered; with it off (today), you can, but the dialog says plainly
+          that it is your own access and what happens next.
+        */
+        if (isSelf && isPolicyOn('blockSelfRemoval')) return <span className="muted">You</span>;
         const name = member.user?.fullName ?? member.user?.email ?? 'this person';
         return (
           <Button
             variant="secondary"
             size="sm"
             onClick={async () => {
-              const ok = await confirm({ title: 'Remove member', message: <>Remove <strong>{name}</strong> from this client? They lose access, and their history is kept.</>, confirmLabel: 'Remove', tone: 'danger' });
-              if (ok) void removeMember.mutate(companyId, member.id);
+              const ok = await confirm({
+                title: isSelf ? 'Remove your own access' : 'Remove member',
+                message: (
+                  <div className="detail-stack">
+                    {isSelf ? (
+                      <p>
+                        You are removing <strong>yourself</strong> from this client. You lose access as soon as you confirm, and only
+                        another Account Manager or an admin can add you back. If you are its only Account Manager, nobody will be left to run it.
+                      </p>
+                    ) : (
+                      <p>Remove <strong>{name}</strong> from this client? They lose access, and their history is kept.</p>
+                    )}
+                    <MemberHoldingsNotice companyId={companyId} userId={member.userId} canSeeLeads={canSeeLeads} />
+                  </div>
+                ),
+                confirmLabel: isSelf ? 'Remove my access' : 'Remove',
+                tone: 'danger',
+              });
+              if (!ok) return;
+              // `mutate` resolves null on failure; the endpoint returns no body, so success is undefined.
+              const removed = await removeMember.mutate(companyId, member.id);
+              if (removed === null) return;
+              toast.success(isSelf ? 'You no longer have access to this client.' : `${name} removed from this client.`);
+              // Your own roles here are gone: re-read them so the gates and the client switcher stop offering this client.
+              if (isSelf) void refreshMemberships();
             }}
           >
             Remove
@@ -168,7 +207,7 @@ function MembersInner({ companyId }: { companyId: string }) {
         );
       },
     },
-  ], [canManage, companyId, confirm, editingId, isAdmin, removeMember, updateMember]);
+  ], [canManage, canSeeLeads, companyId, confirm, currentUserId, editingId, isAdmin, refreshMemberships, removeMember, updateMember]);
 
   return (
     <>
