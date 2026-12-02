@@ -1458,6 +1458,10 @@ input[type="radio"][aria-invalid="true"]:focus-visible {
 
 .table-scroll {
   overflow-x: auto;
+  /* The containing block for the visually hidden header labels (`.sr-only`, absolutely
+     positioned): without it they escape this scroller and widen the whole page whenever
+     the table is wider than the screen (UX-01). */
+  position: relative;
 }
 
 .data-table {
