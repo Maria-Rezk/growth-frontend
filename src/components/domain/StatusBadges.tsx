@@ -8,6 +8,10 @@ const TONES: Record<string, BadgeTone> = {
   IN_PROGRESS: 'info',
   IN_INTERNAL_REVIEW: 'info',
   IN_REVIEW: 'info',
+  // Content plan statuses.
+  INTERNAL_REVIEW: 'info',
+  CLIENT_REVIEW: 'warning',
+  ARCHIVED: 'neutral',
   READY_FOR_CLIENT: 'warning',
   CHANGES_REQUESTED: 'warning',
   FOLLOW_UP_LATER: 'warning',

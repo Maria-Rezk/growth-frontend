@@ -1,4 +1,33 @@
-import { LeadStatus, PostStatus, TaskStatus, type ContentPost, type Lead, type Task } from '@/types/domain';
+import { ContentPlanStatus, LeadStatus, PostStatus, TaskStatus, type ContentPost, type Lead, type Task } from '@/types/domain';
+
+/*
+  A content plan's status, in the order a plan moves through them. The API
+  keeps no state machine for plans (any status may be set by the roles that
+  edit a plan), and the client has no endpoint to approve one: "Client review"
+  and "Approved" are recorded by the agency. Every value is listed so a plan in
+  any status can be shown. The UI offers no status change until the Product
+  Owner decides the allowed moves (audit PO-04 / PO-12).
+*/
+export const PLAN_STATUSES: ReadonlyArray<{ status: ContentPlanStatus; label: string; description: string }> = [
+  { status: ContentPlanStatus.DRAFT, label: 'Draft', description: 'Being put together by the agency.' },
+  { status: ContentPlanStatus.INTERNAL_REVIEW, label: 'Internal review', description: 'Checked by the agency before the client sees it.' },
+  { status: ContentPlanStatus.CLIENT_REVIEW, label: 'Client review', description: 'Shared with the client, waiting for their answer.' },
+  { status: ContentPlanStatus.APPROVED, label: 'Approved', description: 'The client agreed the plan. Its posts go ahead.' },
+  { status: ContentPlanStatus.ARCHIVED, label: 'Archived', description: 'Finished or no longer used. Kept for the record.' },
+];
+const assertCoversPlanStatus: Record<ContentPlanStatus, true> = {
+  [ContentPlanStatus.DRAFT]: true,
+  [ContentPlanStatus.INTERNAL_REVIEW]: true,
+  [ContentPlanStatus.CLIENT_REVIEW]: true,
+  [ContentPlanStatus.APPROVED]: true,
+  [ContentPlanStatus.ARCHIVED]: true,
+};
+void assertCoversPlanStatus;
+
+/** A plan from before `status` was read, or demo data without one, is a draft — the API's default. */
+export function planStatusOf(plan: { status?: string | null }): ContentPlanStatus {
+  return PLAN_STATUSES.some((item) => item.status === plan.status) ? (plan.status as ContentPlanStatus) : ContentPlanStatus.DRAFT;
+}
 
 /*
   The LINEAR happy path, for the stepper on a post detail page. Five steps by

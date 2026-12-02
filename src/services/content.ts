@@ -160,6 +160,8 @@ export const contentService = {
         month: payload.month,
         year: payload.year,
         goal: payload.goal,
+        // The API's default for a new plan.
+        status: 'DRAFT',
         createdAt: new Date().toISOString(),
       };
       demoContentPlans.unshift(plan);
