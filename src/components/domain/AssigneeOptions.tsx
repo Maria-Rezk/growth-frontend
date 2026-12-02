@@ -25,11 +25,25 @@ function memberName(member: Membership): string {
 export function AssigneeOptions({
   members,
   unassignedLabel = 'Unassigned',
+  canHold,
+  currentUserId,
 }: {
   members: Membership[];
   unassignedLabel?: string;
+  /**
+   * Only people who can act on the record once it is theirs. Handing a lead to
+   * somebody who cannot open the lead page sends them a notification that
+   * leads nowhere and leaves the lead with nobody working it.
+   */
+  canHold?: (member: Membership) => boolean;
+  /** Whoever holds the record now stays listed, so the field never shows a value that is not on offer. */
+  currentUserId?: string | null;
 }) {
-  const active = members.filter((member) => member.status === 'ACTIVE');
+  const active = members.filter(
+    (member) => member.status === 'ACTIVE'
+      // Roles that did not load are unknown, not "cannot": such a person stays assignable, as before.
+      && (!canHold || membershipRoles(member).length === 0 || canHold(member) || member.userId === currentUserId),
+  );
 
   const byRole = ROLE_ORDER.map((role) => ({
     role,

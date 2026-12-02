@@ -1,4 +1,6 @@
-import { LeadStatus, LostReason, type Lead } from '@/types/domain';
+import { LeadStatus, LostReason, type Lead, type Membership } from '@/types/domain';
+import { hasPermission } from '@/utils/permissions';
+import { membershipRoles } from '@/utils/roles';
 
 /*
   The CRM's clock: when does this lead need touching next?
@@ -7,6 +9,16 @@ import { LeadStatus, LostReason, type Lead } from '@/types/domain';
   still open, it is adrift — nobody has said when to call. Both are things
   a Sales Agent must see without opening the record.
 */
+
+/**
+ * Who a lead may be assigned to: somebody whose roles on the client let them
+ * open and move a lead (Account Manager, Supporter, Sales Agent). Designers,
+ * copywriters and the client's own contacts cannot — the Leads pages are
+ * closed to them — so a lead handed to them would wait on nobody.
+ */
+export function canWorkLeads(member: Pick<Membership, 'roles' | 'role'>): boolean {
+  return hasPermission(membershipRoles(member), 'leads:manage');
+}
 
 export type FollowUpBucket = 'overdue' | 'today' | 'week' | 'later' | 'none';
 
