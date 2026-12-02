@@ -85,3 +85,11 @@ describe('what a client-only person can see of the posts', () => {
     expect(isHiddenFromClient(PostStatus.CHANGES_REQUESTED)).toBe(false);
   });
 });
+
+describe('a rejected post (POST-01)', () => {
+  it('does not claim the client rejected it: an Account Manager may reject too', () => {
+    const actions = postActionsFor(PostStatus.CANCELED);
+    expect(actions.agencyNote).not.toMatch(/by the client/i);
+    expect(actions.clientNote).not.toMatch(/^You rejected/);
+  });
+});

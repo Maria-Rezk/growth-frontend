@@ -83,7 +83,8 @@ export function postActionsFor(status: PostStatus): PostActions {
     [PostStatus.APPROVED]: { agencyNote: 'Approved by the client. Plan a date, then mark it published once it is live.', clientNote: 'You approved this post. Your agency will schedule and publish it.' },
     [PostStatus.SCHEDULED]: { agencyNote: 'Scheduled. Nothing posts automatically: mark it published once it is live.', clientNote: 'Approved and scheduled. Your agency will publish it.' },
     [PostStatus.PUBLISHED]: { agencyNote: 'Published. This post is a record now.', clientNote: 'This post has been published.' },
-    [PostStatus.CANCELED]: { agencyNote: 'Rejected by the client. This post is closed.', clientNote: 'You rejected this post. It is closed.' },
+    // Not "by the client": an Account Manager or Supporter may reject on the client's behalf (the approval log says who).
+    [PostStatus.CANCELED]: { agencyNote: 'Rejected. This post is closed; the approval log shows who rejected it.', clientNote: 'This post was rejected. It is closed.' },
   };
   return {
     submit: status === PostStatus.DRAFT || status === PostStatus.CHANGES_REQUESTED || status === PostStatus.IN_INTERNAL_REVIEW,
