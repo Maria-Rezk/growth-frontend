@@ -12,7 +12,7 @@ import { TaskModal } from '@/components/domain/TaskFormModal';
 import { useAssignableMembers } from '@/hooks/useAssignableMembers';
 import { useAsync, useMutation } from '@/hooks/useAsync';
 import { errorCode } from '@/lib/http';
-import { queryKeys } from '@/lib/queryClient';
+import { MY_WORK_KEY, queryKeys } from '@/lib/queryClient';
 import { tasksService } from '@/services/tasks';
 import { TaskReviewErrorCode, type Task } from '@/types/domain';
 import { formatDateTime } from '@/utils/format';
@@ -28,7 +28,7 @@ import { formatDateTime } from '@/utils/format';
  */
 export function TaskDrafts({ companyId, onCreate }: { companyId: string; onCreate: () => void }) {
   const drafts = useAsync(() => tasksService.listDrafts(companyId), [companyId], { queryKey: queryKeys.taskDrafts(companyId) });
-  const invalidateKeys = [['companies', companyId, 'tasks']];
+  const invalidateKeys = [['companies', companyId, 'tasks'], MY_WORK_KEY];
   // NOT_A_DRAFT is a 409: it was already published (or discarded) elsewhere. The list refreshes below; retrying would answer the same.
   const staleDraft = (error: unknown) => {
     if (errorCode(error) === TaskReviewErrorCode.NOT_A_DRAFT) void drafts.refetch();

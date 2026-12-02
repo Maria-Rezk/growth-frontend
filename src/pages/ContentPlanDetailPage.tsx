@@ -14,9 +14,9 @@ import { queryKeys } from '@/lib/queryClient';
 import { contentService } from '@/services/content';
 import { PlanFormModal } from '@/pages/ContentPlansPage';
 import { PostFormModal } from '@/pages/PostsPage';
-import { PostStatus, type ContentPost } from '@/types/domain';
+import { PostStatus, type ContentPlan, type ContentPost } from '@/types/domain';
 import { formatDateTime, humanize } from '@/utils/format';
-import { POST_STATUSES_ALL, visibleToViewer } from '@/utils/workflow';
+import { PLAN_STATUSES, POST_STATUSES_ALL, planStatusOf, visibleToViewer } from '@/utils/workflow';
 import { useClientView } from '@/hooks/useClientView';
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
@@ -74,6 +74,8 @@ function PlanDetailInner({ companyId, planId }: { companyId: string; planId: str
         )}
       />
 
+      <PlanStatusCard plan={plan} />
+
       <div className="stat-grid stat-grid--3">
         <Tile label="Posts in plan" value={planPosts.length} helper={`${delivered} approved or later`} />
         <Tile label="Published" value={published} helper={planPosts.length ? `${Math.round((published / planPosts.length) * 100)}% of the plan` : 'Nothing yet'} />
@@ -117,6 +119,29 @@ function PlanDetailInner({ companyId, planId }: { companyId: string; planId: str
       <PlanFormModal key={`${plan.id}-${plan.title}-${plan.goal ?? ''}-${plan.month}-${plan.year}`} open={editOpen} companyId={companyId} plan={plan} onClose={() => setEditOpen(false)} />
       <PostFormModal open={createOpen} companyId={companyId} onClose={() => setCreateOpen(false)} planId={planId} onCreated={() => void posts.refetch()} />
     </>
+  );
+}
+
+/**
+ * Where the plan stands, read-only.
+ *
+ * The API sets any plan status from any other (no state machine), and the
+ * client has no way to approve a plan. Which moves are allowed, and who
+ * records "Client review" and "Approved", is a Product Owner decision (audit
+ * PO-04 / PO-12). Until it is made the page shows the status and what it
+ * means, and offers no control: a free status menu would be the frontend
+ * setting the workflow.
+ */
+function PlanStatusCard({ plan }: { plan: ContentPlan }) {
+  const status = planStatusOf(plan);
+  const current = PLAN_STATUSES.find((item) => item.status === status);
+  return (
+    <Card>
+      <CardHeader title="Plan status" action={<StatusBadge value={status} />} />
+      <div className="content-card__body">
+        <p className="muted">{current?.description}</p>
+      </div>
+    </Card>
   );
 }
 

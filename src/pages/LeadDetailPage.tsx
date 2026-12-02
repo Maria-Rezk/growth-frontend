@@ -1,3 +1,4 @@
+import { leadAssigneeFilter } from '@/config/pendingPolicies';
 import { useMemo, useState, type FormEvent } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import toast from 'react-hot-toast';
@@ -376,7 +377,7 @@ function LeadDetailInner({ companyId, leadId }: { companyId: string; leadId: str
               <RoleGate permission="leads:manage" fallback={<p className="muted">Assigned to {resolveName(current.assignedToId)}.</p>}>
                 <Field label="Assigned to" htmlFor="lead-assignee">
                   <Select id="lead-assignee" value={assigneeValueFor(members.data ?? [], current.assignedToId)} disabled={update.loading || members.loading} onChange={(event) => changeAssignee(assigneeUserId(event.target.value))}>
-                    <AssigneeOptions members={members.data ?? []} />
+                    <AssigneeOptions members={members.data ?? []} canHold={leadAssigneeFilter()} currentUserId={current.assignedToId} />
                   </Select>
                 </Field>
                 {members.error ? <p className="error-text">Could not load members.</p> : null}

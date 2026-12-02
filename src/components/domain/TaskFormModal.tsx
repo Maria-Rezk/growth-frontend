@@ -16,7 +16,7 @@ import { useAsync, useMutation } from '@/hooks/useAsync';
 import { useDiscardGuard } from '@/hooks/useDiscardGuard';
 import { applyServerFieldErrors } from '@/lib/forms';
 import { errorCode, errorMessage } from '@/lib/http';
-import { queryKeys } from '@/lib/queryClient';
+import { MY_WORK_KEY, queryKeys } from '@/lib/queryClient';
 import { responsibilitiesService } from '@/services/responsibilities';
 import { tasksService } from '@/services/tasks';
 import {
@@ -266,7 +266,8 @@ export function TaskModal({
       }
       applyServerFieldErrors(form, error);
   };
-  const invalidateKeys = [['companies', companyId, 'tasks'], ['companies', companyId, 'posts']];
+  // MY_WORK_KEY: a task created, edited or published here may be somebody's work across clients (UX-02).
+  const invalidateKeys = [['companies', companyId, 'tasks'], ['companies', companyId, 'posts'], MY_WORK_KEY];
   const create = useMutation(tasksService.create, { invalidateKeys, onError: onMutationError });
   const update = useMutation(tasksService.update, { invalidateKeys, onError: onMutationError });
   const publish = useMutation(tasksService.publishDraft, { invalidateKeys });

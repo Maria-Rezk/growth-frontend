@@ -259,6 +259,20 @@ export const PostStatus = {
 } as const;
 export type PostStatus = (typeof PostStatus)[keyof typeof PostStatus];
 
+/**
+ * The API's `ContentPlanStatus`. A new plan is DRAFT. There is no state
+ * machine on the server: `PATCH /content-plans/:id` sets any of these, for
+ * the roles that may edit a plan.
+ */
+export const ContentPlanStatus = {
+  DRAFT: 'DRAFT',
+  INTERNAL_REVIEW: 'INTERNAL_REVIEW',
+  CLIENT_REVIEW: 'CLIENT_REVIEW',
+  APPROVED: 'APPROVED',
+  ARCHIVED: 'ARCHIVED',
+} as const;
+export type ContentPlanStatus = (typeof ContentPlanStatus)[keyof typeof ContentPlanStatus];
+
 export interface ContentPlan {
   id: UUID;
   companyId: UUID;
@@ -267,11 +281,11 @@ export interface ContentPlan {
   year?: number;
   createdAt?: ISODate;
   goal?: string;
-  status?: string;
+  status?: ContentPlanStatus;
 }
 
-/** `PATCH /content-plans/:id` takes the same fields as create, all optional. */
-export type ContentPlanInput = Partial<Pick<ContentPlan, 'title' | 'month' | 'year' | 'goal'>>;
+/** `PATCH /content-plans/:id` takes the same fields as create, all optional, plus `status`. */
+export type ContentPlanInput = Partial<Pick<ContentPlan, 'title' | 'month' | 'year' | 'goal' | 'status'>>;
 
 /** The deliverable files on a post — a different table from the generic attachments. */
 export const PostAssetType = {

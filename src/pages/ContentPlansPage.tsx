@@ -11,6 +11,8 @@ import { DataTable, type Column } from '@/components/ui/DataTable';
 import { Field, Input, Select, Textarea } from '@/components/ui/Fields';
 import { Modal } from '@/components/ui/Modal';
 import { RoleGate } from '@/components/domain/RoleGate';
+import { StatusBadge } from '@/components/domain/StatusBadges';
+import { PLAN_STATUSES, planStatusOf } from '@/utils/workflow';
 import { useAsync, useMutation } from '@/hooks/useAsync';
 import { applyServerFieldErrors } from '@/lib/forms';
 import { queryKeys } from '@/lib/queryClient';
@@ -66,11 +68,9 @@ function ContentPlansInner({ companyId }: { companyId: string }) {
     {
       key: 'status',
       header: 'Status',
-      sortValue: (plan) => (plan as { status?: string }).status ?? '',
-      render: (plan) => {
-        const status = (plan as { status?: string }).status;
-        return status ? <span className="pill">{status.replace(/_/g, ' ')}</span> : <span className="muted">—</span>;
-      },
+      // By where a plan is in its life, not alphabetically.
+      sortValue: (plan) => PLAN_STATUSES.findIndex((item) => item.status === planStatusOf(plan)),
+      render: (plan) => <StatusBadge value={planStatusOf(plan)} />,
     },
     { key: 'created', header: 'Created', sortValue: (plan) => plan.createdAt ?? '', render: (plan) => formatDateTime(plan.createdAt) },
     {

@@ -85,3 +85,34 @@ describe('what a client-only person can see of the posts', () => {
     expect(isHiddenFromClient(PostStatus.CHANGES_REQUESTED)).toBe(false);
   });
 });
+
+describe('content plan status (PLAN-01)', () => {
+  it('lists every API status once, in the order a plan moves through them', async () => {
+    const { PLAN_STATUSES } = await import('./workflow');
+    const { ContentPlanStatus } = await import('@/types/domain');
+    expect(PLAN_STATUSES.map((item) => item.status)).toEqual([
+      ContentPlanStatus.DRAFT,
+      ContentPlanStatus.INTERNAL_REVIEW,
+      ContentPlanStatus.CLIENT_REVIEW,
+      ContentPlanStatus.APPROVED,
+      ContentPlanStatus.ARCHIVED,
+    ]);
+    expect(new Set(PLAN_STATUSES.map((item) => item.status)).size).toBe(Object.values(ContentPlanStatus).length);
+  });
+
+  it('reads a plan without a known status as a draft, the API default', async () => {
+    const { planStatusOf } = await import('./workflow');
+    expect(planStatusOf({})).toBe('DRAFT');
+    expect(planStatusOf({ status: null })).toBe('DRAFT');
+    expect(planStatusOf({ status: 'SOMETHING_NEW' })).toBe('DRAFT');
+    expect(planStatusOf({ status: 'CLIENT_REVIEW' })).toBe('CLIENT_REVIEW');
+  });
+});
+
+describe('a rejected post (POST-01)', () => {
+  it('does not claim the client rejected it: an Account Manager may reject too', () => {
+    const actions = postActionsFor(PostStatus.CANCELED);
+    expect(actions.agencyNote).not.toMatch(/by the client/i);
+    expect(actions.clientNote).not.toMatch(/^You rejected/);
+  });
+});

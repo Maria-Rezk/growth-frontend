@@ -1,3 +1,4 @@
+import { leadAssigneeFilter } from '@/config/pendingPolicies';
 import { useMemo, useState } from 'react';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useForm } from 'react-hook-form';
@@ -555,7 +556,7 @@ function LeadModal({ open, companyId, onClose, members, existing }: { open: bool
             value={assigneeValueFor(members, form.watch('assignedToId'))}
             onChange={(event) => form.setValue('assignedToId', assigneeUserId(event.target.value), { shouldDirty: true })}
           >
-            <AssigneeOptions members={members} />
+            <AssigneeOptions members={members} canHold={leadAssigneeFilter()} currentUserId={form.watch('assignedToId')} />
           </Select>
         </Field>
         <Field label="Notes" htmlFor="lead-notes" optional>

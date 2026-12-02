@@ -143,7 +143,7 @@ export const demoBrandProfile: BrandProfile = {
 };
 
 export const demoContentPlans: ContentPlan[] = [
-  { id: 'plan-1', companyId: DEMO_COMPANY_ID, title: 'June Growth Content Plan', month: 6, year: 2026, createdAt: iso(-7) },
+  { id: 'plan-1', companyId: DEMO_COMPANY_ID, title: 'June Growth Content Plan', month: 6, year: 2026, status: 'CLIENT_REVIEW', createdAt: iso(-7) },
 ];
 
 export const demoPosts: ContentPost[] = [

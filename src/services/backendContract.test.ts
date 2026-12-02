@@ -102,3 +102,17 @@ describe('tasks — taskTypes is optional but @ArrayMinSize(1)', () => {
     expect(config.params).not.toHaveProperty('type');
   });
 });
+
+describe('PATCH /posts/:id never carries a status (BE-02)', () => {
+  /*
+    The API's UpdateContentPostDto still accepts `status`, which would move a
+    post past client approval with no log (backend handoff BE-02, P0). Until
+    that is removed, and after, an edit from this app must never send one.
+  */
+  it('strips status from a post edit, keeping the content fields', async () => {
+    await contentService.updatePost('c1', 'p1', { caption: 'New caption', status: 'PUBLISHED' } as never);
+    const body = patch.mock.calls[0][1] as Record<string, unknown>;
+    expect(body).not.toHaveProperty('status');
+    expect(body).toMatchObject({ caption: 'New caption' });
+  });
+});

@@ -1,3 +1,4 @@
+import { useUrlFilters } from '@/hooks/useDashboardFilters';
 import { useMemo, useState } from 'react';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useForm } from 'react-hook-form';
@@ -49,11 +50,20 @@ export function CampaignsPage() {
   return <RequireCompany>{(companyId) => <CampaignsInner companyId={companyId} />}</RequireCompany>;
 }
 
+const CAMPAIGN_FILTER_DEFAULTS = { status: '', search: '' } as const;
+
 function CampaignsInner({ companyId }: { companyId: string }) {
   // Everybody on the client can read campaigns; creating and re-statusing is Account Manager / Social Media Manager.
   const canManage = usePermission('campaigns:manage');
-  const [status, setStatus] = useState('');
-  const [search, setSearch] = useState('');
+  /*
+    In the URL, like Tasks, Posts and Leads: opening a campaign and pressing
+    Back used to drop the status and search the list was narrowed by (UX-03),
+    and a filtered list could not be shared as a link.
+  */
+  const [urlFilters, setUrlFilters] = useUrlFilters<Record<keyof typeof CAMPAIGN_FILTER_DEFAULTS, string>>(CAMPAIGN_FILTER_DEFAULTS);
+  const { status, search } = urlFilters;
+  const setStatus = (value: string) => setUrlFilters({ status: value });
+  const setSearch = (value: string) => setUrlFilters({ search: value });
   const debouncedSearch = useDebouncedValue(search);
   const [createOpen, setCreateOpen] = useState(false);
 

@@ -40,7 +40,10 @@ function ClientHomeInner({ companyId }: { companyId: string }) {
   const { activeCompany } = useCompany();
   const posts = useAsync(() => contentService.listPosts(companyId), [companyId], { queryKey: queryKeys.posts(companyId) });
   // The report list is Account Manager only in the API. A client is given each report as a link, so the in-app list is not requested for them.
-  const canListReports = useCan()('reports:list');
+  const can = useCan();
+  const canListReports = can('reports:list');
+  // A Client Reviewer has neither the list nor the live overview: the button would open "not part of your role".
+  const canViewReports = can('reports:view');
   const reports = useAsync(() => reportsService.list(companyId), [companyId], { queryKey: queryKeys.reports(companyId), enabled: canListReports });
 
   // eslint-disable-next-line react-hooks/exhaustive-deps -- `posts.data` is the trigger: re-read the clock when the posts refresh.
@@ -136,7 +139,7 @@ function ClientHomeInner({ companyId }: { companyId: string }) {
         <Card>
           <CardHeader
             title={canListReports ? 'Latest report' : 'Monthly reports'}
-            action={<ButtonLink to={appRoutes.reports} variant="secondary" size="sm">{canListReports ? 'All reports' : 'Live overview'}</ButtonLink>}
+            action={canViewReports ? <ButtonLink to={appRoutes.reports} variant="secondary" size="sm">{canListReports ? 'All reports' : 'Live overview'}</ButtonLink> : undefined}
           />
           <div className="content-card__body">
             {!canListReports ? <p className="muted">Your Account Manager shares each monthly report with you as a link.</p> : null}

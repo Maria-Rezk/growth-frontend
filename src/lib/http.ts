@@ -132,11 +132,43 @@ let refreshInFlight: Promise<string | null> | null = null;
  */
 export function refreshSession(): Promise<string | null> {
   if (!refreshInFlight) {
-    refreshInFlight = requestRefresh().finally(() => {
+    refreshInFlight = withCrossTabRefreshLock(requestRefresh).finally(() => {
       refreshInFlight = null;
     });
   }
   return refreshInFlight;
+}
+
+/** The Web Locks name every tab of this app queues on before it refreshes. */
+export const REFRESH_LOCK_NAME = 'growth-auth-refresh';
+
+/*
+  One refresh at a time across every tab, not just within one.
+
+  `refreshInFlight` only de-duplicates inside a tab. The API keeps a single
+  refresh token per user and rotates it on every refresh; a refresh sent with
+  the old cookie clears it. So two tabs that refresh at the same moment —
+  both idle past expiry, or both reopened together — send the same cookie,
+  the second one loses, and the user is signed out everywhere (release
+  finding F-8). Queuing on a Web Lock makes the second tab wait until the
+  first has its answer; by then the browser holds the rotated cookie, which
+  the second request carries. Where the Web Locks API is missing (old Safari,
+  some embedded views) behaviour is unchanged.
+*/
+async function withCrossTabRefreshLock<T>(task: () => Promise<T>): Promise<T> {
+  const locks = typeof navigator === 'undefined' ? undefined : (navigator as Navigator & { locks?: LockManager }).locks;
+  if (!locks || typeof locks.request !== 'function') return task();
+  let ran = false;
+  try {
+    return await locks.request(REFRESH_LOCK_NAME, { mode: 'exclusive' }, () => {
+      ran = true;
+      return task();
+    });
+  } catch (error) {
+    // The lock itself failed (e.g. a sandboxed frame): refresh without it rather than not at all.
+    if (!ran) return task();
+    throw error;
+  }
 }
 
 async function requestRefresh(): Promise<string | null> {
