@@ -5,34 +5,51 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc --noEmit && vite build",
+    "build": "tsc --noEmit && vite build && node scripts/check-demo-free-build.mjs",
+    "build:demo": "tsc --noEmit && vite build --mode demo",
     "preview": "vite preview",
     "test": "vitest",
-    "test:run": "vitest run"
+    "test:run": "vitest run",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.node.json",
+    "lint": "eslint . --max-warnings 0",
+    "e2e": "playwright test --project=demo --grep-invert \"@evidence|@a11y\"",
+    "check:demo-free": "node scripts/check-demo-free-build.mjs",
+    "e2e:a11y": "playwright test --project=demo e2e/demo/a11y.spec.ts",
+    "e2e:evidence": "playwright test --project=demo e2e/demo/evidence.spec.ts",
+    "e2e:live": "playwright test --project=live",
+    "e2e:sync": "playwright test -c playwright.sync.config.ts"
   },
   "dependencies": {
     "@hookform/resolvers": "3.10.0",
     "@tanstack/react-query": "5.100.14",
-    "axios": "1.7.7",
+    "axios": "1.20.0",
     "clsx": "2.1.1",
     "react": "18.3.1",
     "react-dom": "18.3.1",
     "react-hook-form": "7.54.2",
     "react-hot-toast": "2.4.1",
-    "react-router-dom": "6.26.2",
+    "react-router-dom": "6.30.6",
     "zod": "3.24.1"
   },
   "devDependencies": {
+    "@axe-core/playwright": "4.13.0",
+    "@eslint/js": "10.0.1",
+    "@playwright/test": "1.48.2",
     "@testing-library/jest-dom": "6.6.3",
     "@testing-library/react": "16.1.0",
     "@testing-library/user-event": "14.5.2",
     "@types/node": "22.7.5",
     "@types/react": "18.3.10",
     "@types/react-dom": "18.3.0",
-    "@vitejs/plugin-react": "4.3.2",
+    "@vitejs/plugin-react": "4.7.0",
+    "eslint": "10.11.0",
+    "eslint-plugin-react-hooks": "7.1.1",
+    "eslint-plugin-react-refresh": "0.5.7",
+    "globals": "17.13.0",
     "jsdom": "25.0.1",
     "typescript": "5.6.2",
-    "vite": "5.4.11",
-    "vitest": "2.1.8"
+    "typescript-eslint": "8.71.0",
+    "vite": "5.4.21",
+    "vitest": "2.1.9"
   }
 }

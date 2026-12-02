@@ -1,6 +1,7 @@
 import { useMemo, useState, type ReactNode } from 'react';
-import { EmptyState, ErrorState, LoadingState } from '@/components/ui/State';
+import { EmptyState, ErrorState } from '@/components/ui/State';
 import { Button } from '@/components/ui/Button';
+import { compareNames } from '@/utils/sort';
 import { TableSkeleton } from './Skeleton';
 
 export interface Column<T> {
@@ -21,8 +22,11 @@ export function DataTable<T>({
   error,
   emptyTitle = 'No records',
   emptyDescription,
+  emptyAction,
   onRetry,
   pageSize = 10,
+  defaultSortKey,
+  defaultSortDirection = 'asc',
 }: {
   columns: Column<T>[];
   rows: T[];
@@ -31,12 +35,26 @@ export function DataTable<T>({
   error?: string | null;
   emptyTitle?: string;
   emptyDescription?: string;
+  /** The next thing to do when the table is empty — a button or a link. An empty page should never be a dead end. */
+  emptyAction?: ReactNode;
   onRetry?: () => void;
   pageSize?: number;
+  /**
+   * Column to sort on before anyone touches a header. Must name a column that
+   * has a `sortValue`, or it is ignored.
+   *
+   * Rows arriving in a sensible order is not the same as the table being
+   * sorted: without this the header shows no active sort, so the order looks
+   * incidental, and sorting by another column is a one-way trip.
+   */
+  defaultSortKey?: string;
+  defaultSortDirection?: SortDirection;
 }) {
   const sortableColumns = useMemo(() => new Set(columns.filter((column) => column.sortValue).map((column) => column.key)), [columns]);
-  const [sortKey, setSortKey] = useState<string | null>(null);
-  const [sortDirection, setSortDirection] = useState<SortDirection>('asc');
+  // Initial state only — a later change to the prop is not meant to yank the
+  // table out from under a sort the user chose.
+  const [sortKey, setSortKey] = useState<string | null>(defaultSortKey ?? null);
+  const [sortDirection, setSortDirection] = useState<SortDirection>(defaultSortDirection);
   const [page, setPage] = useState(1);
 
   const sortedRows = useMemo(() => {
@@ -49,7 +67,14 @@ export function DataTable<T>({
       if (leftValue === rightValue) return 0;
       if (leftValue === null || leftValue === undefined) return 1;
       if (rightValue === null || rightValue === undefined) return -1;
-      const result = leftValue > rightValue ? 1 : -1;
+      /*
+        Text columns go through the collator so a header click gives real A→Z
+        order — `>` on strings is ASCII, which files every lowercase name after
+        every uppercase one.
+      */
+      const result = typeof leftValue === 'string' && typeof rightValue === 'string'
+        ? compareNames(leftValue, rightValue)
+        : leftValue > rightValue ? 1 : -1;
       return sortDirection === 'asc' ? result : -result;
     });
   }, [columns, rows, sortDirection, sortKey]);
@@ -71,7 +96,7 @@ export function DataTable<T>({
 
   if (loading) return <TableSkeleton columns={columns.length} />;
   if (error) return <CardShell><ErrorState message={error} onRetry={onRetry} /></CardShell>;
-  if (!rows.length) return <CardShell><EmptyState title={emptyTitle} description={emptyDescription} /></CardShell>;
+  if (!rows.length) return <CardShell><EmptyState title={emptyTitle} description={emptyDescription} action={emptyAction} /></CardShell>;
 
   return (
     <div className="card table-card">
@@ -86,8 +111,14 @@ export function DataTable<T>({
                     {sortable ? (
                       <button className="table-sort-button" type="button" onClick={() => toggleSort(column.key)}>
                         <span>{column.header}</span>
-                        <span aria-hidden="true">{sortKey === column.key ? (sortDirection === 'asc' ? '↑' : '↓') : '↕'}</span>
+                        <span className={sortKey === column.key ? 'table-sort-icon table-sort-icon--active' : 'table-sort-icon'} aria-hidden="true">
+                          {sortKey === column.key ? (sortDirection === 'asc' ? '↑' : '↓') : '↕'}
+                        </span>
                       </button>
+                    ) : column.header === '' ? (
+                      // A column of row actions shows no header, but a header cell must still
+                      // name its column for screen readers (A-7). Every empty header here is one.
+                      <span className="sr-only">Actions</span>
                     ) : column.header}
                   </th>
                 );
@@ -98,7 +129,8 @@ export function DataTable<T>({
             {paginatedRows.map((row) => (
               <tr key={rowKey(row)}>
                 {columns.map((column) => (
-                  <td key={column.key} className={column.className}>{column.render(row)}</td>
+                  // `data-label` names the cell on phones, where rows stack into cards and the header row is hidden.
+                  <td key={column.key} className={column.className} data-label={typeof column.header === 'string' && column.header ? column.header : undefined}>{column.render(row)}</td>
                 ))}
               </tr>
             ))}

@@ -1,6 +1,7 @@
 import { env } from '@/config/env';
 import { apiRoutes } from '@/config/apiRoutes';
 import { http, unwrap } from '@/lib/http';
+import { getAllItems } from '@/lib/paging';
 import {
   demoDelay,
   demoLeadHistory,
@@ -11,8 +12,16 @@ import {
   makeId,
   moveLeadStatus,
   pushNotification,
+  demoNotFound,
 } from '@/services/demoStore';
-import type { Lead, LeadNote, LeadStatus, LeadStatusHistory, ListParams } from '@/types/domain';
+import { addAllDemoAttachments, attachmentFieldsForWire, type AttachmentCreateFields } from '@/services/attachments';
+import type { Lead, LeadNote, LeadStatus, LeadStatusHistory, ListParams, LostReason } from '@/types/domain';
+
+export interface LeadStatusOutcome {
+  note?: string;
+  lostReason?: LostReason | '';
+  dealValue?: number | null;
+}
 
 // ---------------------------------------------------------------------------
 // Backend response normalizers (verified against Step 11 API tests).
@@ -74,9 +83,8 @@ function normalizeStatusHistory(raw: RawStatusHistory): LeadStatusHistory {
 export const leadsService = {
   async list(companyId: string, params?: ListParams): Promise<Lead[]> {
     if (env.demoMode) return demoDelay(filterList(demoLeads.filter((lead) => lead.companyId === companyId), params));
-    const response = await http.get(apiRoutes.leads.list(companyId), { params });
-    // Backend returns { items, total, limit, offset }; unwrap extracts items.
-    return unwrap<Lead[]>(response.data);
+    // Every page: a bare GET is capped at 25, which hid the 26th lead from pickers and the dashboard.
+    return getAllItems<Lead>(apiRoutes.leads.list(companyId), params as Record<string, unknown>);
   },
 
   // Same as list, but preserves pagination metadata for components that need it.
@@ -98,17 +106,57 @@ export const leadsService = {
     };
   },
 
+  /**
+   * Per-status totals for the pipeline summary.
+   *
+   * Cannot be derived from the list response: that is filtered by the active
+   * status and capped by the page size, so counting it makes every other tile
+   * read zero the moment you filter, and under-reports past one page.
+   *
+   * One `limit=1` request per status reads the API's own `total` — seven tiny
+   * parallel round-trips instead of one large one. `source` and `search` are
+   * passed through so the tiles reflect the current search; `status` is
+   * deliberately not, since that is what the tiles set.
+   */
+  async statusCounts(
+    companyId: string,
+    statuses: readonly LeadStatus[],
+    params?: Omit<ListParams, 'status'>,
+  ): Promise<Record<string, number>> {
+    if (env.demoMode) {
+      const all = filterList(demoLeads.filter((lead) => lead.companyId === companyId), params);
+      return demoDelay(
+        statuses.reduce<Record<string, number>>((acc, status) => {
+          acc[status] = all.filter((lead) => lead.status === status).length;
+          return acc;
+        }, {}),
+      );
+    }
+
+    const results = await Promise.all(
+      statuses.map(async (status) => {
+        const response = await http.get(apiRoutes.leads.list(companyId), {
+          params: { ...params, status, limit: 1, offset: 0 },
+        });
+        const data = response.data as { items?: Lead[]; total?: number };
+        return [status, data.total ?? data.items?.length ?? 0] as const;
+      }),
+    );
+
+    return Object.fromEntries(results);
+  },
+
   async get(companyId: string, leadId: string): Promise<Lead> {
     if (env.demoMode) {
       const lead = demoLeads.find((item) => item.companyId === companyId && item.id === leadId);
-      if (!lead) throw new Error('Lead not found.');
+      if (!lead) throw demoNotFound('Lead not found.');
       return demoDelay(lead);
     }
     const response = await http.get(apiRoutes.leads.detail(companyId, leadId));
     return unwrap<Lead>(response.data);
   },
 
-  async create(companyId: string, payload: Partial<Lead>): Promise<Lead> {
+  async create(companyId: string, payload: Partial<Lead> & AttachmentCreateFields): Promise<Lead> {
     if (env.demoMode) {
       const lead: Lead = {
         id: makeId('lead'),
@@ -127,6 +175,7 @@ export const leadsService = {
         updatedAt: new Date().toISOString(),
       };
       demoLeads.unshift(lead);
+      await addAllDemoAttachments(companyId, { entityType: 'LEAD', entityId: lead.id }, payload);
       pushNotification({ type: 'LEAD_ASSIGNED', title: 'New lead created', message: lead.name, readAt: null, relatedEntityType: 'LEAD', relatedEntityId: lead.id });
       return demoDelay(lead);
     }
@@ -139,6 +188,8 @@ export const leadsService = {
       interestedService: payload.interestedService || undefined,
       notes: payload.notes || undefined,
       nextFollowUpAt: payload.nextFollowUpAt || undefined,
+      assignedToId: payload.assignedToId || undefined,
+      ...attachmentFieldsForWire(payload),
     };
     const response = await http.post(apiRoutes.leads.list(companyId), body);
     return unwrap<Lead>(response.data);
@@ -147,7 +198,7 @@ export const leadsService = {
   async update(companyId: string, leadId: string, payload: Partial<Lead>): Promise<Lead> {
     if (env.demoMode) {
       const lead = demoLeads.find((item) => item.companyId === companyId && item.id === leadId);
-      if (!lead) throw new Error('Lead not found.');
+      if (!lead) throw demoNotFound('Lead not found.');
       Object.assign(lead, payload, { updatedAt: new Date().toISOString() });
       return demoDelay(lead);
     }
@@ -155,15 +206,27 @@ export const leadsService = {
     return unwrap<Lead>(response.data);
   },
 
-  // Verified backend contract: PATCH /status with { status, note }
-  // returns { lead, statusHistory } — extract the lead for callers.
-  async setStatus(companyId: string, leadId: string, status: LeadStatus, note?: string): Promise<Lead> {
+  /*
+    PATCH /status returns { lead, statusHistory } — extract the lead.
+    `lostReason` only with LOST and `dealValue` only with WON, otherwise 400;
+    both are dropped here for any other status so a stale form value can't trip it.
+  */
+  async setStatus(companyId: string, leadId: string, status: LeadStatus, outcome: LeadStatusOutcome = {}): Promise<Lead> {
+    const lostReason = status === 'LOST' ? outcome.lostReason || undefined : undefined;
+    const dealValue = status === 'WON' && typeof outcome.dealValue === 'number' ? outcome.dealValue : undefined;
     if (env.demoMode) {
       const lead = moveLeadStatus(leadId, status);
+      lead.lostReason = lostReason ?? null;
+      lead.dealValue = dealValue ?? null;
       pushNotification({ type: 'LEAD_STATUS_CHANGED', title: 'Lead status changed', message: `${lead.name} moved to ${status}`, readAt: null, relatedEntityType: 'LEAD', relatedEntityId: leadId });
       return demoDelay(lead);
     }
-    const response = await http.patch(apiRoutes.leads.status(companyId, leadId), { status, note: note || undefined });
+    const response = await http.patch(apiRoutes.leads.status(companyId, leadId), {
+      status,
+      note: outcome.note || undefined,
+      lostReason,
+      dealValue,
+    });
     const envelope = unwrap<Record<string, unknown>>(response.data);
     if (envelope && typeof envelope === 'object' && 'lead' in envelope && envelope.lead) {
       return envelope.lead as Lead;

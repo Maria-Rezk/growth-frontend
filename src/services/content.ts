@@ -1,31 +1,48 @@
 import { env } from '@/config/env';
 import { apiRoutes } from '@/config/apiRoutes';
-import { http, unwrap } from '@/lib/http';
+import { http, unwrap, unwrapList } from '@/lib/http';
+import { getAllItems } from '@/lib/paging';
 import {
   demoContentPlans,
   demoDelay,
-  demoPostAssets,
   demoPostComments,
   demoPostLogs,
   demoPosts,
+  demoTasks,
   demoUser,
   filterList,
   makeId,
   pushNotification,
+  demoNotFound,
 } from '@/services/demoStore';
+import { addAllDemoAttachments, attachmentFieldsForWire, type AttachmentCreateFields } from '@/services/attachments';
+import { PostReviewErrorCode } from '@/types/domain';
 import type {
   ContentPlan,
+  ContentPlanInput,
   ContentPost,
   ListParams,
   PostApprovalLog,
-  PostAsset,
   PostComment,
+  PostStages,
   PostStatus,
 } from '@/types/domain';
 
+/** Demo-only: the stages object the API computes from sequenced tasks on the post. */
+function demoStages(postId: string): PostStages | undefined {
+  const staged = demoTasks.filter((task) => task.relatedEntityType === 'POST' && task.relatedEntityId === postId && typeof task.sequence === 'number');
+  if (!staged.length) return undefined;
+  const counted = staged.filter((task) => task.status !== 'CANCELED');
+  const open = counted
+    .filter((task) => task.status !== 'DONE')
+    .sort((a, b) => (a.sequence ?? 0) - (b.sequence ?? 0))
+    .map((task) => ({ taskId: task.id, title: task.title, sequence: task.sequence ?? 0, status: task.status }));
+  return { total: counted.length, done: counted.length - open.length, open };
+}
+
 function setDemoPostStatus(postId: string, status: PostStatus, action: string, note?: string) {
   const post = demoPosts.find((item) => item.id === postId);
-  if (!post) throw new Error('Post not found.');
+  if (!post) throw demoNotFound('Post not found.');
   post.status = status;
   post.updatedAt = new Date().toISOString();
   demoPostLogs.unshift({ id: makeId('approval-log'), postId, action, actorId: demoUser.id, actor: demoUser, note, createdAt: new Date().toISOString() });
@@ -105,11 +122,30 @@ function extractPost(data: unknown): ContentPost {
   return unwrapped as unknown as ContentPost;
 }
 
+/** The filters `GET /posts` accepts. */
+export interface PostListFilters {
+  contentPlanId?: string;
+  platform?: string;
+  contentType?: string;
+}
+
+const POST_QUERY_KEYS = ['contentPlanId', 'status', 'platform', 'contentType'] as const;
+
+/** Only the declared, non-empty filters: anything else is refused by the API. */
+export function postQuery(params?: ListParams & PostListFilters): Record<string, string> | undefined {
+  if (!params) return undefined;
+  const query: Record<string, string> = {};
+  for (const key of POST_QUERY_KEYS) {
+    const value = params[key];
+    if (typeof value === 'string' && value) query[key] = value;
+  }
+  return Object.keys(query).length ? query : undefined;
+}
+
 export const contentService = {
   async listPlans(companyId: string): Promise<ContentPlan[]> {
     if (env.demoMode) return demoDelay(demoContentPlans.filter((plan) => plan.companyId === companyId));
-    const response = await http.get(apiRoutes.contentPlans.list(companyId));
-    return unwrap<ContentPlan[]>(response.data);
+    return getAllItems<ContentPlan>(apiRoutes.contentPlans.list(companyId));
   },
 
   async createPlan(
@@ -124,6 +160,8 @@ export const contentService = {
         month: payload.month,
         year: payload.year,
         goal: payload.goal,
+        // The API's default for a new plan.
+        status: 'DRAFT',
         createdAt: new Date().toISOString(),
       };
       demoContentPlans.unshift(plan);
@@ -133,23 +171,54 @@ export const contentService = {
     return unwrap<ContentPlan>(response.data);
   },
 
-  async listPosts(companyId: string, params?: ListParams): Promise<ContentPost[]> {
+  async getPlan(companyId: string, planId: string): Promise<ContentPlan> {
+    if (env.demoMode) {
+      const plan = demoContentPlans.find((item) => item.companyId === companyId && item.id === planId);
+      if (!plan) throw demoNotFound('Plan not found.');
+      return demoDelay(plan);
+    }
+    const response = await http.get(apiRoutes.contentPlans.detail(companyId, planId));
+    return unwrap<ContentPlan>(response.data);
+  },
+
+  async updatePlan(companyId: string, planId: string, payload: ContentPlanInput): Promise<ContentPlan> {
+    if (env.demoMode) {
+      const plan = demoContentPlans.find((item) => item.companyId === companyId && item.id === planId);
+      if (!plan) throw demoNotFound('Plan not found.');
+      Object.assign(plan, payload);
+      return demoDelay(plan);
+    }
+    const response = await http.patch(apiRoutes.contentPlans.detail(companyId, planId), payload);
+    return unwrap<ContentPlan>(response.data);
+  },
+
+  /*
+    `GET /posts` binds FindContentPostsQueryDto, which declares only
+    contentPlanId, status, platform and contentType, under a pipe that rejects
+    unknown properties. It is not paginated (one array), so the paging helper's
+    limit/offset and the list's `search` would each be a 400. Only the four
+    declared filters go to the server; search is applied here.
+  */
+  async listPosts(companyId: string, params?: ListParams & PostListFilters): Promise<ContentPost[]> {
     if (env.demoMode) return demoDelay(filterList(demoPosts.filter((post) => post.companyId === companyId), params));
-    const response = await http.get(apiRoutes.posts.list(companyId), { params });
-    return unwrap<ContentPost[]>(response.data);
+    const response = await http.get(apiRoutes.posts.list(companyId), { params: postQuery(params) });
+    const rows = unwrapList<ContentPost>(response.data);
+    const needle = params?.search?.trim().toLowerCase();
+    if (!needle) return rows;
+    return rows.filter((post) => `${post.title ?? ''} ${post.caption ?? ''}`.toLowerCase().includes(needle));
   },
 
   async getPost(companyId: string, postId: string): Promise<ContentPost> {
     if (env.demoMode) {
       const post = demoPosts.find((item) => item.companyId === companyId && item.id === postId);
-      if (!post) throw new Error('Post not found.');
-      return demoDelay(post);
+      if (!post) throw demoNotFound('Post not found.');
+      return demoDelay({ ...post, stages: demoStages(postId) });
     }
     const response = await http.get(apiRoutes.posts.detail(companyId, postId));
     return unwrap<ContentPost>(response.data);
   },
 
-  async createPost(companyId: string, payload: Partial<ContentPost>): Promise<ContentPost> {
+  async createPost(companyId: string, payload: Partial<ContentPost> & AttachmentCreateFields): Promise<ContentPost> {
     if (env.demoMode) {
       const post: ContentPost = {
         id: makeId('post'),
@@ -165,20 +234,41 @@ export const contentService = {
         updatedAt: new Date().toISOString(),
       };
       demoPosts.unshift(post);
+      await addAllDemoAttachments(companyId, { entityType: 'POST', entityId: post.id }, payload);
       return demoDelay(post);
     }
-    const response = await http.post(apiRoutes.posts.list(companyId), payload);
+    const { attachmentFileIds, attachmentLinks, attachmentTexts, ...rest } = payload;
+    const response = await http.post(apiRoutes.posts.list(companyId), {
+      ...rest,
+      ...attachmentFieldsForWire({ attachmentFileIds, attachmentLinks, attachmentTexts }),
+    });
     return unwrap<ContentPost>(response.data);
   },
 
+  /**
+   * Edits the content of a post — never its status.
+   *
+   * `status` is stripped from the payload on purpose. A post's status belongs
+   * to the five approval operations below (submit-review, approve,
+   * request-changes, reject, publish): each one checks the caller's role,
+   * writes an approval log and notifies the people waiting on it. A PATCH that
+   * carries `status` bypasses all three, which is how a post could go from
+   * Draft straight to Published without the client ever seeing it.
+   *
+   * The backend fix is to drop `status` from `UpdateContentPostDto`; this is
+   * the same rule enforced on the client so the app never depends on that door
+   * being open.
+   */
   async updatePost(companyId: string, postId: string, payload: Partial<ContentPost>): Promise<ContentPost> {
+    const { status: _status, ...content } = payload;
+
     if (env.demoMode) {
       const post = demoPosts.find((item) => item.companyId === companyId && item.id === postId);
-      if (!post) throw new Error('Post not found.');
-      Object.assign(post, payload, { updatedAt: new Date().toISOString() });
+      if (!post) throw demoNotFound('Post not found.');
+      Object.assign(post, content, { updatedAt: new Date().toISOString() });
       return demoDelay(post);
     }
-    const response = await http.patch(apiRoutes.posts.detail(companyId, postId), payload);
+    const response = await http.patch(apiRoutes.posts.detail(companyId, postId), content);
     return unwrap<ContentPost>(response.data);
   },
 
@@ -215,8 +305,18 @@ export const contentService = {
 
   // All workflow transitions accept an optional { note } body (verified in API tests).
   // Always send a JSON object so strict DTO validation never receives an empty body.
+  // 409 STAGES_OPEN (with openTaskIds + stages) while any staged task on the post is open.
   async submitReview(companyId: string, postId: string, note?: string): Promise<ContentPost> {
     if (env.demoMode) {
+      const stages = demoStages(postId);
+      if (stages?.open.length) {
+        throw Object.assign(new Error(`${stages.open.length} stage${stages.open.length === 1 ? ' is' : 's are'} still open on this post.`), {
+          statusCode: 409,
+          code: PostReviewErrorCode.STAGES_OPEN,
+          openTaskIds: stages.open.map((stage) => stage.taskId),
+          stages,
+        });
+      }
       const post = setDemoPostStatus(postId, 'READY_FOR_CLIENT', 'SUBMITTED_TO_CLIENT', note);
       pushNotification({ type: 'POST_SUBMITTED_TO_CLIENT', title: 'Post submitted to client', message: post.title, readAt: null, relatedEntityType: 'POST', relatedEntityId: postId });
       return demoDelay(post);
@@ -264,38 +364,16 @@ export const contentService = {
     return extractPost(response.data);
   },
 
-  async setStatus(companyId: string, postId: string, status: PostStatus): Promise<ContentPost> {
-    return contentService.updatePost(companyId, postId, { status });
-  },
+  /*
+    There is deliberately no `setStatus` here. It existed as a thin wrapper
+    around `updatePost({ status })` — a second, unaudited way to move a post
+    through the workflow. Use the approval operations above instead.
+  */
 
   async approvalLogs(companyId: string, postId: string): Promise<PostApprovalLog[]> {
     if (env.demoMode) return demoDelay(demoPostLogs.filter((log) => log.postId === postId));
     const response = await http.get(apiRoutes.posts.approvalLogs(companyId, postId));
     const raw = unwrap<RawApprovalLog[]>(response.data);
     return (Array.isArray(raw) ? raw : []).map(normalizeApprovalLog);
-  },
-
-  async assets(companyId: string, postId: string): Promise<PostAsset[]> {
-    if (env.demoMode) return demoDelay(demoPostAssets.filter((asset) => asset.postId === postId));
-    const response = await http.get(apiRoutes.posts.assets(companyId, postId));
-    return unwrap<PostAsset[]>(response.data);
-  },
-
-  async attachAsset(companyId: string, postId: string, fileId: string): Promise<PostAsset> {
-    if (env.demoMode) {
-      const asset: PostAsset = { id: makeId('asset'), postId, fileId, createdAt: new Date().toISOString() };
-      demoPostAssets.unshift(asset);
-      return demoDelay(asset);
-    }
-    const response = await http.post(apiRoutes.posts.assets(companyId, postId), {
-      fileId,
-      assetType: 'DESIGN',
-    });
-    return unwrap<PostAsset>(response.data);
-  },
-
-  async removeAsset(companyId: string, postId: string, assetId: string): Promise<void> {
-    if (env.demoMode) return demoDelay(undefined);
-    await http.delete(apiRoutes.posts.asset(companyId, postId, assetId));
   },
 };

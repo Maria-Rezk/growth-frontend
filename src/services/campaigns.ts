@@ -1,12 +1,18 @@
 import { env } from '@/config/env';
 import { apiRoutes } from '@/config/apiRoutes';
 import { http, unwrap } from '@/lib/http';
+import { getAllItems } from '@/lib/paging';
 import {
   buildCampaignMetrics,
   demoCampaigns,
   demoDelay,
+  demoLeads,
+  demoPosts,
+  demoTasks,
   makeId,
+  demoNotFound,
 } from '@/services/demoStore';
+import { addAllDemoAttachments, attachmentFieldsForWire, type AttachmentCreateFields } from '@/services/attachments';
 import type {
   Campaign,
   CampaignObjective,
@@ -26,7 +32,7 @@ type CampaignCreateInput = {
   currency?: string;
   targetAudience?: string;
   notes?: string;
-};
+} & AttachmentCreateFields;
 
 type CampaignUpdateInput = {
   name?: string;
@@ -51,14 +57,13 @@ export const campaignsService = {
       }
       return demoDelay(items);
     }
-    const response = await http.get(apiRoutes.campaigns.list(companyId), { params });
-    return unwrap<Campaign[]>(response.data);
+    return getAllItems<Campaign>(apiRoutes.campaigns.list(companyId), params as Record<string, unknown>);
   },
 
   async get(companyId: string, campaignId: string): Promise<Campaign> {
     if (env.demoMode) {
       const campaign = demoCampaigns.find((c) => c.companyId === companyId && c.id === campaignId);
-      if (!campaign) throw new Error('Campaign not found.');
+      if (!campaign) throw demoNotFound('Campaign not found.');
       return demoDelay(campaign);
     }
     const response = await http.get(apiRoutes.campaigns.detail(companyId, campaignId));
@@ -84,17 +89,22 @@ export const campaignsService = {
         updatedAt: new Date().toISOString(),
       };
       demoCampaigns.unshift(campaign);
+      await addAllDemoAttachments(companyId, { entityType: 'CAMPAIGN', entityId: campaign.id }, payload);
       return demoDelay(campaign);
     }
     // No status on create — backend assigns DRAFT.
-    const response = await http.post(apiRoutes.campaigns.list(companyId), payload);
+    const { attachmentFileIds, attachmentLinks, attachmentTexts, ...rest } = payload;
+    const response = await http.post(apiRoutes.campaigns.list(companyId), {
+      ...rest,
+      ...attachmentFieldsForWire({ attachmentFileIds, attachmentLinks, attachmentTexts }),
+    });
     return unwrap<Campaign>(response.data);
   },
 
   async update(companyId: string, campaignId: string, payload: CampaignUpdateInput): Promise<Campaign> {
     if (env.demoMode) {
       const campaign = demoCampaigns.find((c) => c.companyId === companyId && c.id === campaignId);
-      if (!campaign) throw new Error('Campaign not found.');
+      if (!campaign) throw demoNotFound('Campaign not found.');
       Object.assign(campaign, payload, {
         budget: payload.budget != null ? payload.budget.toFixed(2) : campaign.budget,
         updatedAt: new Date().toISOString(),
@@ -108,7 +118,7 @@ export const campaignsService = {
   async setStatus(companyId: string, campaignId: string, status: CampaignStatus): Promise<Campaign> {
     if (env.demoMode) {
       const campaign = demoCampaigns.find((c) => c.companyId === companyId && c.id === campaignId);
-      if (!campaign) throw new Error('Campaign not found.');
+      if (!campaign) throw demoNotFound('Campaign not found.');
       campaign.status = status;
       campaign.updatedAt = new Date().toISOString();
       return demoDelay(campaign);
@@ -120,7 +130,7 @@ export const campaignsService = {
   async overview(companyId: string, campaignId: string): Promise<CampaignOverview> {
     if (env.demoMode) {
       const campaign = demoCampaigns.find((c) => c.companyId === companyId && c.id === campaignId);
-      if (!campaign) throw new Error('Campaign not found.');
+      if (!campaign) throw demoNotFound('Campaign not found.');
       return demoDelay({ campaign, metrics: buildCampaignMetrics() });
     }
     // Response is { campaign, metrics } — a custom wrapper unwrap() doesn't
@@ -132,29 +142,29 @@ export const campaignsService = {
   // --- Links (attach = POST, detach = DELETE on the same path) ---
 
   async attachPost(companyId: string, campaignId: string, postId: string): Promise<void> {
-    if (env.demoMode) return demoDelay(undefined);
+    if (env.demoMode) { const post = demoPosts.find((p) => p.id === postId); if (post) post.campaignId = campaignId; return demoDelay(undefined); }
     await http.post(apiRoutes.campaigns.post(companyId, campaignId, postId));
   },
   async detachPost(companyId: string, campaignId: string, postId: string): Promise<void> {
-    if (env.demoMode) return demoDelay(undefined);
+    if (env.demoMode) { const post = demoPosts.find((p) => p.id === postId); if (post) post.campaignId = null; return demoDelay(undefined); }
     await http.delete(apiRoutes.campaigns.post(companyId, campaignId, postId));
   },
 
   async attachLead(companyId: string, campaignId: string, leadId: string): Promise<void> {
-    if (env.demoMode) return demoDelay(undefined);
+    if (env.demoMode) { const lead = demoLeads.find((l) => l.id === leadId); if (lead) lead.campaignId = campaignId; return demoDelay(undefined); }
     await http.post(apiRoutes.campaigns.lead(companyId, campaignId, leadId));
   },
   async detachLead(companyId: string, campaignId: string, leadId: string): Promise<void> {
-    if (env.demoMode) return demoDelay(undefined);
+    if (env.demoMode) { const lead = demoLeads.find((l) => l.id === leadId); if (lead) lead.campaignId = null; return demoDelay(undefined); }
     await http.delete(apiRoutes.campaigns.lead(companyId, campaignId, leadId));
   },
 
   async attachTask(companyId: string, campaignId: string, taskId: string): Promise<void> {
-    if (env.demoMode) return demoDelay(undefined);
+    if (env.demoMode) { const task = demoTasks.find((t) => t.id === taskId); if (task) task.campaignId = campaignId; return demoDelay(undefined); }
     await http.post(apiRoutes.campaigns.task(companyId, campaignId, taskId));
   },
   async detachTask(companyId: string, campaignId: string, taskId: string): Promise<void> {
-    if (env.demoMode) return demoDelay(undefined);
+    if (env.demoMode) { const task = demoTasks.find((t) => t.id === taskId); if (task) task.campaignId = null; return demoDelay(undefined); }
     await http.delete(apiRoutes.campaigns.task(companyId, campaignId, taskId));
   },
 };

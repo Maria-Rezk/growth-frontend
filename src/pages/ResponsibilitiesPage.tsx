@@ -1,25 +1,34 @@
 import { FormEvent, useMemo, useState } from 'react';
 import toast from 'react-hot-toast';
 import { RequireCompany } from '@/components/layout/RequireCompany';
-import { useCompany } from '@/context/CompanyContext';
+import { usePermission } from '@/hooks/usePermission';
 import { PageHeader, Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { Badge } from '@/components/ui/Badge';
 import { Field, Input, Select, Textarea } from '@/components/ui/Fields';
 import { Modal } from '@/components/ui/Modal';
+import { useConfirm } from '@/components/ui/ConfirmDialog';
 import { LoadingState, ErrorState, EmptyState } from '@/components/ui/State';
 import { useAsync, useMutation } from '@/hooks/useAsync';
 import { responsibilitiesService } from '@/services/responsibilities';
 import { queryKeys } from '@/lib/queryClient';
 import {
-  CompanyMembershipRole,
+  AREA_KEYS,
   RESPONSIBILITY_TYPE_LABELS,
+  type AreaKey,
   type ResponsibilityArea,
+
   type ResponsibilityMatrix,
   type ResponsibilityMatrixCell,
   type ResponsibilityType,
 } from '@/types/domain';
+import { rolesLabel } from '@/utils/roles';
+import { useLocale } from '@/context/LocaleContext';
 import { humanize } from '@/utils/format';
+
+/** The dropdown value for a custom name: stored with no key. */
+const OTHER = 'OTHER';
+const isListedKey = (value: string | null | undefined): value is AreaKey => AREA_KEYS.includes(value as AreaKey);
 
 const TYPE_OPTIONS = Object.entries(RESPONSIBILITY_TYPE_LABELS) as Array<[ResponsibilityType, string]>;
 
@@ -36,8 +45,7 @@ export function ResponsibilitiesPage() {
 }
 
 function ResponsibilitiesInner({ companyId }: { companyId: string }) {
-  const { hasRole } = useCompany();
-  const canManage = hasRole(CompanyMembershipRole.ACCOUNT_MANAGER);
+  const canManage = usePermission('responsibilities:manage');
 
   const matrix = useAsync(
     () => responsibilitiesService.matrix(companyId),
@@ -59,7 +67,7 @@ function ResponsibilitiesInner({ companyId }: { companyId: string }) {
       <PageHeader
         title="Responsibility matrix"
         subtitle="Who does what per service area. Rows are service areas, columns are team members."
-        action={canManage ? <Button variant="secondary" onClick={() => setAreasOpen(true)}>Manage areas</Button> : undefined}
+        action={canManage ? <Button variant="secondary" size="sm" onClick={() => setAreasOpen(true)}>Manage areas</Button> : undefined}
       />
 
       {matrix.loading ? <LoadingState label="Loading matrix…" /> : null}
@@ -112,24 +120,30 @@ function MatrixGrid({
 }) {
   if (!matrix.areas.length) {
     return (
-      <EmptyState
-        title="No service areas yet"
-        description="Service areas are the rows of the matrix (e.g. Social Media, Marketing)."
-        action={canManage ? <Button onClick={onOpenAreas}>Add your first area</Button> : undefined}
-      />
+      <Card>
+        <EmptyState
+          title="No service areas yet"
+          description="Service areas are the rows of the matrix, e.g. Social media, Marketing."
+          action={canManage ? <Button size="sm" onClick={onOpenAreas}>Add your first area</Button> : undefined}
+        />
+      </Card>
     );
   }
   if (!matrix.members.length) {
     return (
-      <EmptyState
-        title="No assignable team members"
-        description="Only active staff members (non-client roles) appear as columns. Add members first."
-      />
+      <Card>
+        <EmptyState
+          title="No assignable team members"
+          description="Only active staff members (non-client roles) appear as columns. Add members first."
+        />
+      </Card>
     );
   }
 
   return (
     <Card className="table-card">
+      {/* Phones only: the grid is wider than the screen, and nothing else says so. */}
+      <p className="board-hint raci-hint" aria-hidden="true">Swipe sideways to see every team member →</p>
       <div className="raci-scroll">
         <table className="raci">
           <thead>
@@ -138,7 +152,7 @@ function MatrixGrid({
               {matrix.members.map((member) => (
                 <th scope="col" key={member.userId}>
                   <span className="raci__member">{member.fullName}</span>
-                  <span className="raci__role muted">{member.role ? humanize(member.role) : '—'}</span>
+                  <span className="raci__role muted">{rolesLabel(member)}</span>
                 </th>
               ))}
             </tr>
@@ -146,7 +160,11 @@ function MatrixGrid({
           <tbody>
             {matrix.areas.map((area) => (
               <tr key={area.id}>
-                <th scope="row" className="raci__area-col">{area.name}</th>
+                <th scope="row" className="raci__area-col">
+                  {area.name}
+                  {area.areaKey ? <span className="raci__area-key" title={`Routes ${humanize(area.areaKey).toLowerCase()} tasks to this row's approver`}>{humanize(area.areaKey)}</span> : null}
+                  {area.areaKey ? <RoutingHint areaKey={area.areaKey} approvers={matrix.cells.filter((cell) => cell.areaId === area.id && cell.type === 'TO_APPROVE').map((cell) => matrix.members.find((member) => member.userId === cell.memberUserId)?.fullName ?? 'someone')} /> : null}
+                </th>
                 {matrix.members.map((member) => {
                   const cell = cellMap.get(cellKey(area.id, member.userId));
                   return (
@@ -231,7 +249,6 @@ function CellEditorModal({
       note: note.trim() || undefined,
     });
     if (result) {
-      toast.success('Assignment saved.');
       close();
     }
   };
@@ -240,7 +257,6 @@ function CellEditorModal({
     if (!target.cell) return;
     const ok = await clear.mutate(companyId, target.cell.assignmentId);
     if (ok !== null) {
-      toast.success('Assignment cleared.');
       close();
     }
   };
@@ -269,7 +285,7 @@ function CellEditorModal({
         <strong>{target.areaName}</strong> · {target.userName}
       </p>
       <form id="raci-cell-form" className="form-grid" onSubmit={submit}>
-        <Field label="Responsibility" htmlFor="raci-type">
+        <Field label="Responsibility" htmlFor="raci-type" required>
           <Select id="raci-type" value={type} onChange={(event) => setType(event.target.value as ResponsibilityType)}>
             {TYPE_OPTIONS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
           </Select>
@@ -287,7 +303,7 @@ function CellEditorModal({
             />
           </Field>
         ) : null}
-        <Field label="Note (optional)" htmlFor="raci-note">
+        <Field label="Note" htmlFor="raci-note" optional>
           <Textarea
             id="raci-note"
             value={note}
@@ -306,11 +322,19 @@ function CellEditorModal({
 // Manage areas — list + create/edit form + delete (cascades to assignments).
 // ---------------------------------------------------------------------------
 function ManageAreasModal({ companyId, open, onClose }: { companyId: string; open: boolean; onClose: () => void }) {
-  const invalidate = [queryKeys.responsibilityAreas(companyId), queryKeys.responsibilityMatrix(companyId)];
+  // One language at a time: the list carries both names, the app's language picks.
+  const { lang } = useLocale();
+  const invalidate = [queryKeys.responsibilityAreas(companyId), queryKeys.responsibilityMatrix(companyId), queryKeys.responsibilityAreaOptions(companyId)];
   const areas = useAsync(
     () => responsibilitiesService.listAreas(companyId, { limit: 100 }),
     [companyId],
     { queryKey: queryKeys.responsibilityAreas(companyId), enabled: open },
+  );
+  // Which listed names this client already has; refreshed by the same invalidation as the areas.
+  const options = useAsync(
+    () => responsibilitiesService.areaOptions(companyId),
+    [companyId],
+    { queryKey: queryKeys.responsibilityAreaOptions(companyId), enabled: open },
   );
   const create = useMutation(responsibilitiesService.createArea, { invalidateKeys: invalidate });
   const update = useMutation(responsibilitiesService.updateArea, { invalidateKeys: invalidate });
@@ -318,14 +342,18 @@ function ManageAreasModal({ companyId, open, onClose }: { companyId: string; ope
 
   const [editing, setEditing] = useState<ResponsibilityArea | null>(null);
   const [name, setName] = useState('');
+  const [areaKey, setAreaKey] = useState('');
   const [description, setDescription] = useState('');
   const [sortOrder, setSortOrder] = useState('0');
   const [isActive, setIsActive] = useState(true);
   const [validationError, setValidationError] = useState<string | null>(null);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+  const confirm = useConfirm();
 
   const resetForm = () => {
     setEditing(null);
     setName('');
+    setAreaKey('');
     setDescription('');
     setSortOrder('0');
     setIsActive(true);
@@ -337,6 +365,8 @@ function ManageAreasModal({ companyId, open, onClose }: { companyId: string; ope
   const startEdit = (area: ResponsibilityArea) => {
     setEditing(area);
     setName(area.name);
+    // A listed key picks its row in the dropdown; anything else (an old free-text area) is a name of its own.
+    setAreaKey(isListedKey(area.areaKey) ? area.areaKey : OTHER);
     setDescription(area.description ?? '');
     setSortOrder(String(area.sortOrder));
     setIsActive(area.isActive);
@@ -348,8 +378,13 @@ function ManageAreasModal({ companyId, open, onClose }: { companyId: string; ope
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     setValidationError(null);
+    if (!areaKey) {
+      setValidationError('Choose a service area.');
+      return;
+    }
+    const custom = areaKey === OTHER;
     const trimmedName = name.trim();
-    if (trimmedName.length < 2 || trimmedName.length > 120) {
+    if (custom && (trimmedName.length < 2 || trimmedName.length > 120)) {
       setValidationError('Name must be between 2 and 120 characters.');
       return;
     }
@@ -359,7 +394,12 @@ function ManageAreasModal({ companyId, open, onClose }: { companyId: string; ope
       return;
     }
     const payload = {
-      name: trimmedName,
+      /*
+        The key is what task routing matches on, and a listed area is named by
+        the list: send the key alone. `OTHER` is the one case with a name of
+        the user's own, stored with no key.
+      */
+      ...(custom ? { areaKey: 'OTHER' as const, name: trimmedName } : { areaKey: areaKey as AreaKey }),
       description: description.trim() || undefined,
       sortOrder: order,
       isActive,
@@ -374,14 +414,22 @@ function ManageAreasModal({ companyId, open, onClose }: { companyId: string; ope
   };
 
   const deleteArea = async (area: ResponsibilityArea) => {
-    const confirmed = window.confirm(
-      `Delete "${area.name}"? All responsibility assignments in this row will be removed too. This cannot be undone.`,
-    );
+    const confirmed = await confirm({
+      title: `Delete "${area.name}"?`,
+      message: 'Every responsibility assignment in this row is removed with it. This cannot be undone.',
+      confirmLabel: 'Delete area',
+      tone: 'danger',
+    });
     if (!confirmed) return;
-    const result = await remove.mutate(companyId, area.id);
-    if (result !== null) {
-      toast.success('Area deleted.');
-      if (editing?.id === area.id) resetForm();
+    setDeletingId(area.id);
+    try {
+      const result = await remove.mutate(companyId, area.id);
+      if (result !== null) {
+        toast.success('Area deleted.');
+        if (editing?.id === area.id) resetForm();
+      }
+    } finally {
+      setDeletingId(null);
     }
   };
 
@@ -401,13 +449,24 @@ function ManageAreasModal({ companyId, open, onClose }: { companyId: string; ope
                 <strong>{area.name}</strong>
                 <p className="muted">
                   Order {area.sortOrder}
+                  {area.areaKey ? ` · routes ${humanize(area.areaKey).toLowerCase()} tasks` : ''}
                   {area.description ? ` · ${area.description}` : ''}
                 </p>
               </div>
               <div className="raci-areas__actions">
                 <Badge tone={area.isActive ? 'success' : 'neutral'}>{area.isActive ? 'Active' : 'Inactive'}</Badge>
                 <Button variant="secondary" size="sm" onClick={() => startEdit(area)}>Edit</Button>
-                <Button variant="danger" size="sm" onClick={() => deleteArea(area)} loading={remove.loading}>Delete</Button>
+                {/* Per-row: `remove.loading` spun every Delete button at once,
+                    on an action that cascades to assignments. */}
+                <Button
+                  variant="danger"
+                  size="sm"
+                  onClick={() => deleteArea(area)}
+                  loading={deletingId === area.id}
+                  disabled={deletingId !== null}
+                >
+                  Delete
+                </Button>
               </div>
             </div>
           ))}
@@ -415,10 +474,31 @@ function ManageAreasModal({ companyId, open, onClose }: { companyId: string; ope
 
         <form className="form-grid" onSubmit={submit}>
           <h3>{editing ? `Edit "${editing.name}"` : 'New area'}</h3>
-          <Field label="Name" htmlFor="area-name" hint="Unique per company, 2–120 characters.">
-            <Input id="area-name" value={name} onChange={(event) => setName(event.target.value)} minLength={2} maxLength={120} required />
+          <Field
+            label="Service area"
+            htmlFor="area-key"
+            hint={areaHint(areaKey)}
+          >
+            <Select id="area-key" value={areaKey} onChange={(event) => setAreaKey(event.target.value)} disabled={options.loading} required>
+              <option value="" disabled>{options.loading ? 'Loading areas…' : 'Choose a service area…'}</option>
+              {(options.data ?? []).map((option) => {
+                // An area exists once per client, but the one being edited keeps its own name.
+                const taken = option.inUse && option.areaId !== editing?.id;
+                return (
+                  <option key={option.key} value={option.key} disabled={taken}>
+                    {lang === 'ar' ? option.nameAr : option.name}{taken ? ' (already added)' : ''}
+                  </option>
+                );
+              })}
+            </Select>
           </Field>
-          <Field label="Description (optional)" htmlFor="area-description">
+          {options.error ? <ErrorState message={options.error} onRetry={options.refetch} /> : null}
+          {areaKey === OTHER ? (
+            <Field label="Area name" htmlFor="area-name" hint="Your own name, 2–120 characters. It is not tied to a task type, so tasks will not route to it by themselves.">
+              <Input id="area-name" value={name} onChange={(event) => setName(event.target.value)} minLength={2} maxLength={120} required autoFocus />
+            </Field>
+          ) : null}
+          <Field label="Description" htmlFor="area-description" optional>
             <Textarea id="area-description" value={description} onChange={(event) => setDescription(event.target.value)} maxLength={1000} rows={2} />
           </Field>
           <Field label="Sort order" htmlFor="area-sort" hint="Lower numbers appear first as matrix rows.">
@@ -437,4 +517,23 @@ function ManageAreasModal({ companyId, open, onClose }: { companyId: string; ope
       </div>
     </Modal>
   );
+}
+
+/** What the chosen option means, in words, under the dropdown. */
+function areaHint(areaKey: string): string {
+  if (!areaKey) return 'An area exists once per client. “Other” lets you name one yourself.';
+  if (areaKey === OTHER) return 'A name of your own.';
+  return `Named by the list. ${humanize(areaKey)} tasks go to this row's approver and supervisor.`;
+}
+
+/**
+ * What the key actually does, in words: which tasks this row routes and to
+ * whom. One approver is the happy path; none or several means the task
+ * form will ask — say so here, where the fix is one cell away.
+ */
+function RoutingHint({ areaKey, approvers }: { areaKey: string; approvers: string[] }) {
+  const kind = humanize(areaKey);
+  if (approvers.length === 1) return <span className="raci__routing">{kind} tasks → {approvers[0]}</span>;
+  if (approvers.length === 0) return <span className="raci__routing raci__routing--warn">{kind} tasks have no approver. Set a “To Approve” cell.</span>;
+  return <span className="raci__routing raci__routing--warn">{approvers.length} people approve {kind.toLowerCase()}. Each task will ask which.</span>;
 }
