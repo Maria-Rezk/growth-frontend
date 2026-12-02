@@ -8,6 +8,7 @@ import { Card, CardHeader } from '@/components/ui/Card';
 import { Modal } from '@/components/ui/Modal';
 import { StepStatusBadge } from '@/components/domain/TaskPeople';
 import { AlertIcon, CheckIcon, ClockIcon } from '@/components/ui/icons';
+import { MY_WORK_KEY } from '@/lib/queryClient';
 import { useMutation } from '@/hooks/useAsync';
 import { useTaskActor } from '@/hooks/useTaskActor';
 import { useTaskReview } from '@/hooks/useTaskReview';
@@ -68,7 +69,7 @@ export function TaskReviewPanel({
   });
 
   const changeApprover = useMutation(tasksService.update, {
-    invalidateKeys: [['companies', companyId, 'tasks']],
+    invalidateKeys: [['companies', companyId, 'tasks'], MY_WORK_KEY],
   });
 
   const setApprover = async (approverId: string) => {
@@ -307,7 +308,7 @@ function FlowReviewPanel({
   });
 
   const start = useMutation(tasksService.setStatus, {
-    invalidateKeys: [['companies', companyId, 'tasks']],
+    invalidateKeys: [['companies', companyId, 'tasks'], MY_WORK_KEY],
     onError: (error) => {
       const code = errorCode(error);
       if (code === TaskReviewErrorCode.STEP_ASSIGNEE_REQUIRED) {
@@ -326,7 +327,7 @@ function FlowReviewPanel({
   });
 
   const changeApprover = useMutation(tasksService.update, {
-    invalidateKeys: [['companies', companyId, 'tasks']],
+    invalidateKeys: [['companies', companyId, 'tasks'], MY_WORK_KEY],
   });
 
   const onStart = async (onBehalfOfUserId?: string) => {

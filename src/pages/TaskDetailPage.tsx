@@ -20,7 +20,7 @@ import { useConfirm } from '@/components/ui/ConfirmDialog';
 import { useAsync, useMutation } from '@/hooks/useAsync';
 import { useTaskActor } from '@/hooks/useTaskActor';
 import { tasksService } from '@/services/tasks';
-import { queryKeys } from '@/lib/queryClient';
+import { MY_WORK_KEY, queryKeys } from '@/lib/queryClient';
 import { useAssignableMembers } from '@/hooks/useAssignableMembers';
 import { formatDateTime, humanize } from '@/utils/format';
 import { isOverdue } from '@/utils/workflow';
@@ -42,7 +42,8 @@ export function TaskDetailPage() {
 }
 
 function TaskDetailInner({ companyId, taskId }: { companyId: string; taskId: string }) {
-  const tasksPrefix = [['companies', companyId, 'tasks'], queryKeys.task(companyId, taskId)];
+  // My work lives outside the client namespace: without it, a task started or closed here still read "To do / Start" there (UX-02).
+  const tasksPrefix = [['companies', companyId, 'tasks'], queryKeys.task(companyId, taskId), MY_WORK_KEY];
 
   const task = useAsync(() => tasksService.get(companyId, taskId), [companyId, taskId], { queryKey: queryKeys.task(companyId, taskId) });
   const comments = useAsync(() => tasksService.comments(companyId, taskId), [companyId, taskId], { queryKey: queryKeys.taskComments(companyId, taskId) });
