@@ -59,6 +59,9 @@ test.describe('A-1 content calendar is a table of weeks', () => {
   test('keyboard: month buttons, then the posts in date order; a post still opens', async ({ page }) => {
     await open(page, '/posts?view=calendar');
     const calendar = page.locator('.calendar');
+    // The posts arrive after the heading. Tabbing before they render sends focus past an empty grid,
+    // which made this test fail under load (QA-02). Wait for them; the focus order below is unchanged.
+    await expect(calendar.locator('.calendar__grid a').first()).toBeVisible();
     await calendar.getByRole('button', { name: 'Previous month' }).focus();
     await page.keyboard.press('Tab');
     await expect(calendar.getByRole('button', { name: 'Today' })).toBeFocused();

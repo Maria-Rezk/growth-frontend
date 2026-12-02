@@ -45,6 +45,26 @@ async function boot(page: Page, api: DashboardStub, path: string) {
   await page.goto(path);
 }
 
+/*
+  Wait until the page's web font has finished loading. Inter comes from Google
+  Fonts with `display=swap`: text first lays out in the fallback font and
+  reflows when Inter arrives, which changes how the tile hints wrap and so the
+  grid's height by up to ~34 px. A layout measurement taken across that swap
+  compares two fonts, not two loading states (QA-01). Offline, the load fails
+  and the fallback stays: that is settled too.
+*/
+async function fontsSettled(page: Page) {
+  await page.evaluate(async () => {
+    const links = [...document.querySelectorAll<HTMLLinkElement>('link[rel="stylesheet"]')];
+    await Promise.all(links.map((link) => (link.sheet ? null : new Promise((resolve) => {
+      link.addEventListener('load', resolve, { once: true });
+      link.addEventListener('error', resolve, { once: true });
+    }))));
+    await Promise.all(['400', '500', '600'].map((weight) => document.fonts.load(`${weight} 1em Inter`).catch(() => null)));
+    await document.fonts.ready;
+  });
+}
+
 const tile = (page: Page, key: Key) => page.locator(`[data-kpi="${key}"]`);
 const tileValue = (page: Page, key: Key) => tile(page, key).locator('.kpi-tile__value');
 
@@ -399,6 +419,7 @@ test.describe('operations dashboard KPIs', () => {
     await boot(page, api, '/admin/dashboard');
     const grid = page.locator('.kpi-grid');
     await expect(tileValue(page, 'overdue')).toHaveText('6');
+    await fontsSettled(page);
     const loaded = await grid.boundingBox();
 
     api.delay((request) => request.path === '/admin/dashboard/overview' && request.query.clientId === ACME, 1_500);
