@@ -1,4 +1,6 @@
 import { useMemo, useState } from 'react';
+import toast from 'react-hot-toast';
+import { useQueryClient } from '@tanstack/react-query';
 import { Link, useParams } from 'react-router-dom';
 import { RequireCompany } from '@/components/layout/RequireCompany';
 import { RoleGate } from '@/components/domain/RoleGate';
@@ -9,14 +11,16 @@ import { DetailSkeleton, ListSkeleton } from '@/components/ui/Skeleton';
 import { EmptyState, ErrorState, RecordNotFound } from '@/components/ui/State';
 import { PlusIcon } from '@/components/ui/icons';
 import { appRoutes } from '@/config/appRoutes';
-import { useAsync } from '@/hooks/useAsync';
+import { useAsync, useMutation } from '@/hooks/useAsync';
+import { usePermission } from '@/hooks/usePermission';
+import { useConfirm, type ConfirmOptions } from '@/components/ui/ConfirmDialog';
 import { queryKeys } from '@/lib/queryClient';
 import { contentService } from '@/services/content';
 import { PlanFormModal } from '@/pages/ContentPlansPage';
 import { PostFormModal } from '@/pages/PostsPage';
-import { PostStatus, type ContentPlan, type ContentPost } from '@/types/domain';
+import { ContentPlanStatus, PostStatus, type ContentPlan, type ContentPost } from '@/types/domain';
 import { formatDateTime, humanize } from '@/utils/format';
-import { PLAN_STATUSES, POST_STATUSES_ALL, planStatusOf, visibleToViewer } from '@/utils/workflow';
+import { PLAN_STATUSES, PLAN_TRANSITIONS, POST_STATUSES_ALL, nextPlanStatuses, planStatusOf, visibleToViewer } from '@/utils/workflow';
 import { useClientView } from '@/hooks/useClientView';
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
@@ -74,7 +78,7 @@ function PlanDetailInner({ companyId, planId }: { companyId: string; planId: str
         )}
       />
 
-      <PlanStatusCard plan={plan} />
+      <PlanStatusCard plan={plan} companyId={companyId} isClient={isClient} />
 
       <div className="stat-grid stat-grid--3">
         <Tile label="Posts in plan" value={planPosts.length} helper={`${delivered} approved or later`} />
@@ -122,24 +126,122 @@ function PlanDetailInner({ companyId, planId }: { companyId: string; planId: str
   );
 }
 
+/** The button for each move, named for what it means rather than the status it lands on. */
+function moveLabel(from: ContentPlanStatus, to: ContentPlanStatus): string {
+  switch (to) {
+    case ContentPlanStatus.INTERNAL_REVIEW:
+      return from === ContentPlanStatus.DRAFT ? 'Send to internal review' : 'Back to internal review';
+    case ContentPlanStatus.CLIENT_REVIEW:
+      return from === ContentPlanStatus.APPROVED ? 'Back to client review' : 'Share with the client';
+    case ContentPlanStatus.APPROVED:
+      return 'Record client approval';
+    case ContentPlanStatus.DRAFT:
+      return from === ContentPlanStatus.ARCHIVED ? 'Reopen as draft' : 'Back to draft';
+    case ContentPlanStatus.ARCHIVED:
+      return 'Archive';
+    default:
+      return humanize(to);
+  }
+}
+
+/** The statuses that mean "with the client": waiting for their answer, or agreed (PO-04). */
+const WITH_CLIENT = new Set<ContentPlanStatus>([ContentPlanStatus.CLIENT_REVIEW, ContentPlanStatus.APPROVED]);
+
+/*
+  A second look for the moves that change what the plan says to the client:
+  sharing it, recording their approval, archiving it, taking it back. Each
+  message says what the status records. None promises what the client can or
+  cannot open: that is decided by the API, not by this page.
+*/
+function confirmationFor(from: ContentPlanStatus, to: ContentPlanStatus, title: string): ConfirmOptions | null {
+  if (to === ContentPlanStatus.CLIENT_REVIEW && from === ContentPlanStatus.INTERNAL_REVIEW) {
+    return { title: 'Share this plan with the client?', message: <><strong>{title}</strong> moves to Client review: shared with the client and waiting for their answer.</>, confirmLabel: 'Share with the client', tone: 'primary' };
+  }
+  if (to === ContentPlanStatus.APPROVED) {
+    return { title: 'Record client approval?', message: <>Record that the client agreed <strong>{title}</strong>. Its posts go ahead. Do this only once the client has said yes.</>, confirmLabel: 'Record approval', tone: 'primary' };
+  }
+  if (to === ContentPlanStatus.ARCHIVED) {
+    return { title: 'Archive this plan?', message: <>{WITH_CLIENT.has(from) ? 'It is no longer waiting on, or agreed with, the client. ' : ''}The plan and its posts are kept; it can be reopened as a draft.</>, confirmLabel: 'Archive', tone: 'danger' };
+  }
+  if (WITH_CLIENT.has(from) && !WITH_CLIENT.has(to)) {
+    return { title: 'Take this plan back from the client?', message: <><strong>{title}</strong> goes back to {humanize(to)} and is no longer marked as shared with the client, until it is shared again.</>, confirmLabel: moveLabel(from, to), tone: 'primary' };
+  }
+  return null;
+}
+
 /**
- * Where the plan stands, read-only.
+ * Where the plan stands, and — for whoever edits plans — where it may go next.
  *
- * The API sets any plan status from any other (no state machine), and the
- * client has no way to approve a plan. Which moves are allowed, and who
- * records "Client review" and "Approved", is a Product Owner decision (audit
- * PO-04 / PO-12). Until it is made the page shows the status and what it
- * means, and offers no control: a free status menu would be the frontend
- * setting the workflow.
+ * PO-04 (approved 3 Dec 2026), partly implemented: the agency records the lifecycle along a fixed
+ * map (`PLAN_TRANSITIONS`); there is no free status menu. The control is
+ * offered to plan editors (`plans:manage`: Account Manager, Supporter, Social
+ * Media Manager — exactly who the API lets change a plan today). Server-side
+ * enforcement of the map: BE-09.
+ *
+ * Before moving, the plan is re-read: if somebody moved it meanwhile, nothing
+ * is written and the page shows where it is now, so a move is never applied
+ * from a status the plan no longer has.
+ *
+ * Interim, not the approved final workflow: the client has no plan action,
+ * because there is no client plan-approval endpoint. "Record client approval"
+ * records a yes the client gave elsewhere. It uses the existing plan update
+ * endpoint and the existing plan-editor permission (`plans:manage`) — no new
+ * permission — but the button itself is new here: before, plan status had no
+ * control in the UI. Who may record it is PO-12, still pending. Hiding these buttons from other roles
+ * is guidance, not a permission; the API decides what is allowed. The client
+ * portal's plan pages are unchanged by this card.
  */
-function PlanStatusCard({ plan }: { plan: ContentPlan }) {
+function PlanStatusCard({ plan, companyId, isClient }: { plan: ContentPlan; companyId: string; isClient: boolean }) {
   const status = planStatusOf(plan);
   const current = PLAN_STATUSES.find((item) => item.status === status);
+  const confirm = useConfirm();
+  const canMove = usePermission('plans:manage') && !isClient;
+  const [pending, setPending] = useState<ContentPlanStatus | null>(null);
+  const move = useMutation(contentService.updatePlan, { invalidateKeys: [queryKeys.contentPlans(companyId)] });
+  const queryClient = useQueryClient();
+
+  const moveTo = async (to: ContentPlanStatus) => {
+    const question = confirmationFor(status, to, plan.title);
+    if (question && !(await confirm(question))) return;
+    setPending(to);
+    try {
+      const fresh = await contentService.getPlan(companyId, plan.id).catch(() => null);
+      if (fresh && planStatusOf(fresh) !== status) {
+        toast.error(`This plan was moved to ${humanize(planStatusOf(fresh))} meanwhile. Nothing was changed.`);
+        await queryClient.invalidateQueries({ queryKey: queryKeys.contentPlans(companyId) });
+        return;
+      }
+      const updated = await move.mutate(companyId, plan.id, { status: to });
+      if (updated) toast.success(`Plan moved to ${humanize(planStatusOf(updated))}.`);
+    } finally {
+      setPending(null);
+    }
+  };
+
+  const moves = canMove ? nextPlanStatuses(plan) : [];
+
   return (
     <Card>
       <CardHeader title="Plan status" action={<StatusBadge value={status} />} />
-      <div className="content-card__body">
+      <div className="content-card__body stack-list">
         <p className="muted">{current?.description}</p>
+        {moves.length ? (
+          <div className="button-row" role="group" aria-label="Move this plan">
+            {moves.map((to) => (
+              <Button
+                key={to}
+                size="sm"
+                variant={to === ContentPlanStatus.ARCHIVED ? 'ghost' : PLAN_TRANSITIONS[status][0] === to ? 'primary' : 'secondary'}
+                loading={pending === to}
+                disabled={pending !== null}
+                onClick={() => void moveTo(to)}
+              >
+                {moveLabel(status, to)}
+              </Button>
+            ))}
+          </div>
+        ) : null}
+        {move.error ? <p className="error-box" role="alert">{move.error}</p> : null}
       </div>
     </Card>
   );

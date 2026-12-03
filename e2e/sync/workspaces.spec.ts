@@ -14,6 +14,7 @@ const ATLAS = '00000000-0000-4000-8000-00000000000a';
 const NOVA = '00000000-0000-4000-8000-00000000000b';
 const TASK = '10000000-0000-4000-8000-00000000000a';
 const REFUSED_TASK = '10000000-0000-4000-8000-00000000000b';
+const PLAN = '30000000-0000-4000-8000-000000000003';
 const iso = '2026-12-01T09:00:00.000Z';
 const PAT = { id: 'u-pat', email: 'pat@example.test', fullName: 'Pat Mixed', platformRole: 'USER' };
 const ACTIVE_COMPANY_KEY = 'growth.activeCompanyId';
@@ -51,6 +52,10 @@ async function stubApi(context: BrowserContext): Promise<Logged[]> {
     if (path === `/companies/${ATLAS}/tasks/${REFUSED_TASK}`) {
       // A refusal whose wording names the record: none of it may reach the screen.
       return reply(403, { statusCode: 403, message: 'Task "Nova pricing review" is restricted to Nova account staff', error: 'Forbidden' });
+    }
+    if (path === `/companies/${NOVA}/content-plans` || path === `/companies/${ATLAS}/content-plans`) {
+      const companyId = path.includes(NOVA) ? NOVA : ATLAS;
+      return reply(200, [{ id: PLAN, companyId, title: 'January plan', status: 'CLIENT_REVIEW', createdAt: iso }]);
     }
     return reply(200, []);
   });
@@ -101,4 +106,20 @@ test('a task the API refuses (403) reads as not found, without the server wordin
   await expect(page.getByText(/not shared with you/)).toBeVisible();
   await expect(page.getByText(/Nova pricing review|restricted to/)).toHaveCount(0);
   await expect(page.getByRole('link', { name: 'Back to tasks' })).toBeVisible();
+});
+
+test('PO-04: plan move controls are for agency plan editors; the Nova portal gets none, and moves nothing', async ({ page, context }) => {
+  const log = await stubApi(context);
+  await startIn(context, ATLAS);
+  await page.goto(`/content-plans/${PLAN}`);
+  const moves = page.getByRole('group', { name: 'Move this plan' }).getByRole('button');
+  // Account Manager on Atlas: the moves the lifecycle allows from Client review.
+  await expect(moves).toHaveText(['Record client approval', 'Back to internal review', 'Archive']);
+
+  await page.getByRole('combobox', { name: 'Client' }).selectOption(NOVA);
+  await expect(page).toHaveURL(/\/home$/);
+  await page.goto(`/content-plans/${PLAN}`);
+  await expect(page.getByRole('heading', { name: 'Plan status' })).toBeVisible();
+  await expect(page.getByRole('group', { name: 'Move this plan' })).toHaveCount(0);
+  expect(log.filter((entry) => entry.method !== 'GET' && entry.path.includes('/content-plans'))).toEqual([]);
 });
