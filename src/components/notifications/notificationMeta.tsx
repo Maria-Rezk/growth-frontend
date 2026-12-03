@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import type { AppNotification, NotificationType } from '@/types/domain';
 import { humanize } from '@/utils/format';
+import type { Permission } from '@/utils/permissions';
 import {
   AlertIcon,
   ArrowUpRightIcon,
@@ -92,31 +93,49 @@ export function notificationMessage(notification: AppNotification): string {
   return notification.message || notificationTypeLabel(notification.type);
 }
 
-export function notificationLink(notification: AppNotification): string | null {
+/**
+ * What the reader may open on the notification's client, given their workspace and permissions.
+ * `mode` is the kind of workspace that client is for them; `can` answers a
+ * permission on that client. Without it the link is the plain target, as
+ * before — kept for callers that have no session (tests, previews).
+ */
+export interface NotificationViewer {
+  mode: 'agency' | 'client';
+  can: (permission: Permission) => boolean;
+}
+
+export function notificationLink(notification: AppNotification, viewer?: NotificationViewer): string | null {
   // Newer notifications spell the target `entityType` / `entityId`; older ones `related*`. Both deep-link.
   const entityType = (notification.relatedEntityType ?? notification.entityType)?.toUpperCase();
   const entityId = notification.relatedEntityId ?? notification.entityId;
 
   if (!entityType || !entityId) return null;
 
+  const client = viewer?.mode === 'client';
+  const can = (permission: Permission) => !viewer || viewer.can(permission);
+
   switch (entityType) {
     case 'TASK':
     case 'TASKS':
-      return `/tasks/${entityId}`;
+      // A client portal has no tasks: the item stays readable, with nothing to open.
+      return client ? null : `/tasks/${entityId}`;
     case 'POST':
     case 'CONTENT_POST':
     case 'CONTENT_POSTS':
       return `/posts/${entityId}`;
     case 'LEAD':
     case 'LEADS':
-      return `/leads/${entityId}`;
+      return client ? null : `/leads/${entityId}`;
     case 'REPORT':
     case 'REPORTS':
-      return `/reports/${entityId}`;
+      // "Report ready": the report itself for whoever can open it, else the Reports page if they have one.
+      if (can('reports:list')) return `/reports/${entityId}`;
+      return can('reports:view') ? '/reports' : null;
     case 'INVITATION':
     case 'MEMBERSHIP':
     case 'MEMBER':
-      return '/members';
+      // Invitation created / accepted: the Members page, for whoever may manage members.
+      return !client && can('members:manage') ? '/members' : null;
     default:
       return null;
   }

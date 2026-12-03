@@ -13,6 +13,7 @@ import { useAsync, useMutation } from '@/hooks/useAsync';
 import { useTaskReview } from '@/hooks/useTaskReview';
 import { Badge } from '@/components/ui/Badge';
 import { useCompany } from '@/context/CompanyContext';
+import { useWorkspaces } from '@/hooks/useWorkspaces';
 import { myWorkService, type MyWorkTask } from '@/services/myWork';
 import { tasksService } from '@/services/tasks';
 import { MY_WORK_KEY, queryKeys } from '@/lib/queryClient';
@@ -40,13 +41,17 @@ import { ListSkeleton } from '@/components/ui/Skeleton';
  * the "pick a client first" gate, and the whole point here is that an employee
  * working for three clients should see one list of their day rather than three
  * lists they have to remember to visit. Security is unchanged: the clients
- * fanned out over are exactly the memberships the API already granted.
+ * fanned out over are exactly the memberships the API already granted, less
+ * any client where the person is only Client Owner / Reviewer (PO-01).
  *
  * Client-scoped pages (posts, leads, reports…) keep the gate — those screens
  * are about one client by definition.
  */
 export function MyWorkPage() {
-  const { companies, loading, error, refreshCompanies } = useCompany();
+  const { loading, error, refreshCompanies } = useCompany();
+  // PO-01: only the clients this person works on for the agency. A client where they are Client Owner or
+  // Reviewer is a client portal, and its internal tasks are never requested from here.
+  const { agencyCompanies: companies } = useWorkspaces();
 
   if (loading) return <LoadingState label="Loading your clients…" />;
   if (error) return <ErrorState message={error} onRetry={refreshCompanies} />;
@@ -63,7 +68,8 @@ export function MyWorkPage() {
 }
 
 function MyWorkInner() {
-  const { companies, setActiveCompanyId } = useCompany();
+  const { setActiveCompanyId } = useCompany();
+  const { agencyCompanies: companies } = useWorkspaces();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [client, setClient] = useState<ClientFilterValue>('all');

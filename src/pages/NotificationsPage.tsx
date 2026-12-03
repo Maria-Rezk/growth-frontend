@@ -8,7 +8,8 @@ import { queryKeys } from '@/lib/queryClient';
 import type { AppNotification, NotificationType } from '@/types/domain';
 import { NotificationFilters, type NotificationFiltersValue } from '@/components/notifications/NotificationFilters';
 import { NotificationItem } from '@/components/notifications/NotificationItem';
-import { notificationLink, notificationMessage, notificationTitle } from '@/components/notifications/notificationMeta';
+import { notificationMessage, notificationTitle } from '@/components/notifications/notificationMeta';
+import { useNotificationLink } from '@/components/notifications/useNotificationLink';
 import { useOpenNotification } from '@/components/notifications/useOpenNotification';
 import { ListSkeleton } from '@/components/ui/Skeleton';
 import { NotificationPreferences } from '@/components/notifications/NotificationPreferences';
@@ -50,6 +51,7 @@ export function NotificationsPage() {
   );
   const { muted } = useNotifications();
   const openNotification = useOpenNotification();
+  const linkFor = useNotificationLink();
   const markRead = useMutation(notificationsService.markRead, { invalidateKeys: INVALIDATE_NOTIFICATIONS });
   const markAll = useMutation(notificationsService.markAllRead, { invalidateKeys: INVALIDATE_NOTIFICATIONS });
   const [filters, setFilters] = useState<NotificationFiltersValue>(DEFAULT_FILTERS);
@@ -139,7 +141,7 @@ export function NotificationsPage() {
           <NotificationItem
             key={notification.id}
             notification={notification}
-            onSelect={notificationLink(notification) ? openNotification : undefined}
+            onSelect={linkFor(notification) ? openNotification : undefined}
             action={!notification.readAt ? (
               <Button
                 variant="secondary"

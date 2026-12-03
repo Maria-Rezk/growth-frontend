@@ -51,7 +51,7 @@ export function EmptyState({
 export function RecordNotFound({ title, backTo, backLabel }: { title: string; backTo: string; backLabel: string }) {
   return (
     <>
-      <PageHeader title={title} subtitle="It may have been deleted, or the link may be wrong." />
+      <PageHeader title={title} subtitle="It may have been deleted, the link may be wrong, or it is not shared with you." />
       <div className="button-row">
         <ButtonLink to={backTo} variant="secondary">{backLabel}</ButtonLink>
       </div>

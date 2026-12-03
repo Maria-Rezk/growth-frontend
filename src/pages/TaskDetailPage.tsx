@@ -15,7 +15,7 @@ import { Badge } from '@/components/ui/Badge';
 import { TaskModal } from '@/components/domain/TaskFormModal';
 import { TaskTypeChips } from '@/components/domain/TaskTypes';
 import { appRoutes } from '@/config/appRoutes';
-import { errorCode } from '@/lib/http';
+import { errorCode, isRecordUnavailable } from '@/lib/http';
 import { useConfirm } from '@/components/ui/ConfirmDialog';
 import { useAsync, useMutation } from '@/hooks/useAsync';
 import { useTaskActor } from '@/hooks/useTaskActor';
@@ -75,7 +75,7 @@ function TaskDetailInner({ companyId, taskId }: { companyId: string; taskId: str
   const { lang } = useLocale();
 
   if (task.loading) return <DetailSkeleton />;
-  if (task.errorStatus === 404) return <RecordNotFound title="Task not found" backTo={appRoutes.tasks} backLabel="Back to tasks" />;
+  if (isRecordUnavailable(task.errorStatus)) return <RecordNotFound title="Task not found" backTo={appRoutes.tasks} backLabel="Back to tasks" />;
   if (task.error || !task.data) return <ErrorState message={task.error ?? 'Task not found.'} onRetry={task.refetch} />;
 
   const current = task.data;

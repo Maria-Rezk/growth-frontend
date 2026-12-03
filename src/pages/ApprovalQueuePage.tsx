@@ -7,6 +7,7 @@ import { ListSkeleton } from '@/components/ui/Skeleton';
 import { EmptyState, ErrorState } from '@/components/ui/State';
 import { appRoutes } from '@/config/appRoutes';
 import { useCompany } from '@/context/CompanyContext';
+import { useWorkspaces } from '@/hooks/useWorkspaces';
 import { useAsync } from '@/hooks/useAsync';
 import { queryKeys } from '@/lib/queryClient';
 import { myReviewsService } from '@/services/myWork';
@@ -18,7 +19,9 @@ import { myReviewsService } from '@/services/myWork';
  * the verdict to that row's client, whatever client is active.
  */
 export function ApprovalQueuePage() {
-  const { companies, loading, error, refreshCompanies } = useCompany();
+  const { loading, error, refreshCompanies } = useCompany();
+  // PO-01: the agency's clients only; a client portal has no internal review queue.
+  const { agencyCompanies: companies } = useWorkspaces();
 
   if (loading) return <><PageHeader title="Approval queue" subtitle={SUBTITLE} /><ListSkeleton rows={4} /></>;
   if (error) return <ErrorState message={error} onRetry={refreshCompanies} />;
@@ -33,7 +36,7 @@ const SUBTITLE = 'Tasks submitted to you for review, across every client you app
 const PAGE_SIZE = 25;
 
 function ApprovalQueueInner() {
-  const { companies } = useCompany();
+  const { agencyCompanies: companies } = useWorkspaces();
   const [client, setClient] = useState<ClientFilterValue>('all');
   // Grows by a page on "Show more"; one query, so a verdict's invalidation refreshes everything shown.
   const [limit, setLimit] = useState(PAGE_SIZE);

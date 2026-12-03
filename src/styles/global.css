@@ -6386,3 +6386,8 @@ fieldset.field > legend {
   color: var(--muted);
   font-weight: 400;
 }
+
+/* Says which kind of workspace is open, for somebody who has both. */
+.company-switcher__mode {
+  white-space: nowrap;
+}

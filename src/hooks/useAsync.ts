@@ -14,6 +14,23 @@ import type { ApiErrorShape } from '@/types/domain';
 */
 const AUTHORITATIVE_STATUSES = new Set([401, 403, 404, 410]);
 
+/*
+  Of those, the answers that say "you may not have this record" (PO-01). The
+  record held from before the refusal is not handed back either: a page that
+  renders `data` beside its error must never show what the server just
+  refused — a client that lost access, a role that changed, a record
+  withdrawn from the client. 401 is left to the session handling.
+*/
+const REFUSED_STATUSES = new Set([403, 404, 410]);
+
+/*
+  What a read refused with 403 says on screen. The server's own wording can
+  name the record, the client or the rule that refused it; a screen that only
+  has to say "not for you" shows this instead. Mutations keep the server's
+  message, which explains why an action the person tried was declined.
+*/
+export const ACCESS_DENIED_MESSAGE = 'You do not have access to this.';
+
 type AsyncResult<T> = {
   data: T | null;
   loading: boolean;
@@ -128,12 +145,12 @@ export function useAsync<T>(
   );
 
   const status = (query.error as ApiErrorShape | null)?.statusCode ?? null;
-  const message = query.error ? errorMessage(query.error) : null;
+  const message = query.error ? (status === 403 ? ACCESS_DENIED_MESSAGE : errorMessage(query.error)) : null;
   // React Query's isRefetchError: a refresh failed while earlier data is still held.
   const keepShowingData = query.isRefetchError && !(status !== null && AUTHORITATIVE_STATUSES.has(status));
 
   return {
-    data: (query.data ?? null) as T | null,
+    data: (status !== null && REFUSED_STATUSES.has(status) ? null : query.data ?? null) as T | null,
     // First load only — background refetches keep showing data instead of blanking.
     loading: query.isLoading,
     refreshing: query.isFetching && !query.isLoading && (query.isPlaceholderData || manualFetches > 0),
