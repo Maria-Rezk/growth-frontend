@@ -40,3 +40,17 @@ already has. Register entries: `docs/product-audit-2026-12-01.md` §C, UX-04 and
 - **Estimate:** about 1.5 hours including tests.
 
 Recommended as one small follow-up branch from `develop` after the audit branch is merged.
+
+## Investigated 3 December 2026 · validation layout shift in the Leads, Posts and Campaigns create forms
+
+**Result: not reproduced; no code change.** UX-06 (task form: a click below an empty required field was lost
+because the blur error pushed the control down mid-click) prompted a check of the other create forms with
+controls inside the form body. Leads, Posts and Campaigns also show their required-field error on blur, but a
+click on the attachments Link / Note switch below it registered every time: at the default and a 1440×1600
+window, and even when pressed 3 px below the button's top edge. These dialogs are vertically centred, so an error
+grows them roughly evenly up and down and the controls below move only a few pixels; the task form is taller and
+top-anchored, so its controls moved by the error's full height.
+
+`e2e/demo/form-layout-shift.spec.ts` keeps this from regressing (top-edge click, tall window) and pins that each
+form still shows its required-field error on submit.
+
