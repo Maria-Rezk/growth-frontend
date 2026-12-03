@@ -171,7 +171,15 @@ export function TaskModal({
       dueDate: '',
       sequence: link?.sequence ? String(link.sequence) : '',
     },
-    mode: 'onBlur',
+    /*
+      Errors from the first Create / Save press onward, then live as fields
+      change. Not on blur (UX-06): this form has controls inside its body —
+      type chips, "Add steps", attachment buttons — and an error appearing
+      under Title when focus left it pushed them down between mouse-down and
+      mouse-up, so the click was lost.
+    */
+    mode: 'onSubmit',
+    reValidateMode: 'onChange',
   });
   // A saved task carries its own parent; a new one takes it from the link.
   const onPost = (task?.relatedEntityType ?? link?.relatedEntityType)?.toUpperCase() === 'POST';
