@@ -22,7 +22,7 @@ import { useAuth } from '@/context/AuthContext';
 import { useClientView } from '@/hooks/useClientView';
 import { useCan, usePermission } from '@/hooks/usePermission';
 import { contentService } from '@/services/content';
-import { errorCode } from '@/lib/http';
+import { errorCode, isRecordUnavailable } from '@/lib/http';
 import { queryKeys } from '@/lib/queryClient';
 import { formatDateTime, fromInputDateTime, humanize } from '@/utils/format';
 import { isHiddenFromClient, postActionsFor } from '@/utils/workflow';
@@ -77,12 +77,12 @@ function PostDetailInner({ companyId, postId }: { companyId: string; postId: str
   const [editing, setEditing] = useState(() => Boolean(draftKey && hasFormDraft(draftKey)));
 
   if (post.loading) return <DetailSkeleton />;
-  // Clients get 404 (never 403) for posts still in preparation.
-  // The API answers 404, never 403, so a client cannot tell "hidden" from "missing". A response that carries a hidden status is treated the same way.
-  if (isClient && (post.errorStatus === 404 || (post.data && isHiddenFromClient(post.data.status)))) {
+  // Clients get 404 (never 403) for posts still in preparation, so a client cannot tell "hidden" from "missing".
+  // A 403 or 410 reads the same way, and so does a response that carries a hidden status.
+  if (isClient && (isRecordUnavailable(post.errorStatus) || (post.data && isHiddenFromClient(post.data.status)))) {
     return <EmptyState title="This post is not available" description="It may still be in preparation. Your agency will send it when it is ready for you." />;
   }
-  if (post.errorStatus === 404) return <RecordNotFound title="Post not found" backTo={appRoutes.posts} backLabel="Back to posts" />;
+  if (isRecordUnavailable(post.errorStatus)) return <RecordNotFound title="Post not found" backTo={appRoutes.posts} backLabel="Back to posts" />;
   if (post.error || !post.data) return <ErrorState message={post.error ?? 'Post not found.'} onRetry={post.refetch} />;
 
   const next = postActionsFor(post.data.status);

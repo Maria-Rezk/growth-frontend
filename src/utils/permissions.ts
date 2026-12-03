@@ -32,6 +32,14 @@ export type Permission =
   | 'campaigns:manage'
   /** Name or change who approves a task. Account Manager and Social Media Manager. */
   | 'tasks:approver'
+  /**
+   * Cancel any task on the client, steps included. PO-02 (approved 3 Dec 2026):
+   * the assigners — Account Manager, Supporter, Social Media Manager, Art
+   * Director, Marketing Manager — and platform admins. A task's own creator may
+   * cancel it too (see `canCancelTask`). Server-side guard: BE-04. Offering
+   * Cancel only to these is guidance, not the authorization.
+   */
+  | 'tasks:cancel'
   | 'members:manage'
   /**
    * Change somebody's roles or suspend them. Platform admins only: granted to no
@@ -85,6 +93,7 @@ const ACCOUNT_MANAGER_PERMISSIONS: readonly Permission[] = [
   'tasks:edit',
   'campaigns:manage',
   'tasks:approver',
+  'tasks:cancel',
   'members:manage',
   'responsibilities:manage',
   'plans:manage',
@@ -98,7 +107,7 @@ const ACCOUNT_MANAGER_PERMISSIONS: readonly Permission[] = [
   'brand:edit',
 ];
 const DESIGNER_PERMISSIONS: readonly Permission[] = ['posts:comment', 'assets:upload', 'postAssets:manage', 'tasks:manage'];
-const ART_DIRECTOR_PERMISSIONS: readonly Permission[] = [...DESIGNER_PERMISSIONS, 'tasks:edit', 'tasks:approver'];
+const ART_DIRECTOR_PERMISSIONS: readonly Permission[] = [...DESIGNER_PERMISSIONS, 'tasks:edit', 'tasks:approver', 'tasks:cancel'];
 
 const ROLE_PERMISSIONS: Record<CompanyMembershipRole, readonly Permission[]> = {
   [CompanyMembershipRole.ACCOUNT_MANAGER]: ACCOUNT_MANAGER_PERMISSIONS,
@@ -118,6 +127,7 @@ const ROLE_PERMISSIONS: Record<CompanyMembershipRole, readonly Permission[]> = {
     'tasks:edit',
     'campaigns:manage',
     'tasks:approver',
+    'tasks:cancel',
     'ai:generate',
   ],
   /*

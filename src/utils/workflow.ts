@@ -30,6 +30,31 @@ export function planStatusOf(plan: { status?: string | null }): ContentPlanStatu
 }
 
 /*
+  PO-04 (approved 3 Dec 2026): the content plan lifecycle. Forward one step at
+  a time, back one step, Archived from anywhere, and Archived → Draft to
+  reopen. The agency records each move; the client has no plan action (posts
+  are what the client approves). Server-side enforcement of this map is
+  BE-09. Every move offered here is one the existing update endpoint accepts;
+  offering fewer moves is guidance for staff, not a permission.
+*/
+export const PLAN_TRANSITIONS: Readonly<Record<ContentPlanStatus, readonly ContentPlanStatus[]>> = {
+  [ContentPlanStatus.DRAFT]: [ContentPlanStatus.INTERNAL_REVIEW, ContentPlanStatus.ARCHIVED],
+  [ContentPlanStatus.INTERNAL_REVIEW]: [ContentPlanStatus.CLIENT_REVIEW, ContentPlanStatus.DRAFT, ContentPlanStatus.ARCHIVED],
+  [ContentPlanStatus.CLIENT_REVIEW]: [ContentPlanStatus.APPROVED, ContentPlanStatus.INTERNAL_REVIEW, ContentPlanStatus.ARCHIVED],
+  [ContentPlanStatus.APPROVED]: [ContentPlanStatus.CLIENT_REVIEW, ContentPlanStatus.ARCHIVED],
+  [ContentPlanStatus.ARCHIVED]: [ContentPlanStatus.DRAFT],
+};
+
+/**
+ * The statuses a plan may move to from where it is. None for a status this
+ * build does not know: a move from an unknown state would be a guess.
+ */
+export function nextPlanStatuses(plan: { status?: string | null }): readonly ContentPlanStatus[] {
+  const known = PLAN_STATUSES.some((item) => item.status === plan.status);
+  return known ? PLAN_TRANSITIONS[plan.status as ContentPlanStatus] : [];
+}
+
+/*
   The LINEAR happy path, for the stepper on a post detail page. Five steps by
   design: CHANGES_REQUESTED and CANCELED are off-path exceptions, which
   WorkflowStepper renders as a badge rather than a step.

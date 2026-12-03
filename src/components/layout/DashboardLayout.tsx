@@ -5,6 +5,7 @@ import { NotificationsProvider } from '@/context/NotificationsProvider';
 import { Sidebar } from '@/components/layout/Sidebar';
 import { Topbar } from '@/components/layout/Topbar';
 import { WaitingBanner } from '@/components/layout/WaitingBanner';
+import { WorkspaceGuard } from '@/components/layout/WorkspaceGuard';
 import { LoadingState } from '@/components/ui/State';
 import { useScrollRestoration } from '@/hooks/useScrollRestoration';
 
@@ -35,6 +36,7 @@ export function DashboardLayout() {
   return (
     <CompanyProvider>
       <NotificationsProvider>
+        <WorkspaceGuard />
         <div className="app-shell">
           <Sidebar open={sidebarOpen} onClose={() => setSidebarOpen(false)} />
           {/* Pointer-only: keyboard and screen-reader users close with the drawer's own Close button or Escape. */}

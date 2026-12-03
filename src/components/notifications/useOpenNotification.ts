@@ -4,7 +4,7 @@ import { useCompany } from '@/context/CompanyContext';
 import { useNotifications } from '@/context/NotificationsContext';
 import { notificationsService } from '@/services/notifications';
 import type { AppNotification } from '@/types/domain';
-import { notificationLink } from './notificationMeta';
+import { useNotificationLink } from './useNotificationLink';
 
 /**
  * Opens what a notification is about: marks it read, points the app at the
@@ -15,6 +15,7 @@ export function useOpenNotification() {
   const navigate = useNavigate();
   const { activeCompanyId, companies, setActiveCompanyId } = useCompany();
   const { refreshUnreadCount } = useNotifications();
+  const linkFor = useNotificationLink();
 
   return useCallback(
     async (notification: AppNotification) => {
@@ -30,8 +31,8 @@ export function useOpenNotification() {
       if (target && target !== activeCompanyId && companies.some((company) => company.id === target)) {
         setActiveCompanyId(target);
       }
-      navigate(notificationLink(notification) ?? '/notifications');
+      navigate(linkFor(notification) ?? '/notifications');
     },
-    [activeCompanyId, companies, navigate, refreshUnreadCount, setActiveCompanyId],
+    [activeCompanyId, companies, linkFor, navigate, refreshUnreadCount, setActiveCompanyId],
   );
 }

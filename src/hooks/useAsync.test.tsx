@@ -4,7 +4,7 @@ import { act, renderHook, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { useEffect, type ReactNode } from 'react';
 import { queryKeys } from '@/lib/queryClient';
-import { useAsync, useMutation } from './useAsync';
+import { ACCESS_DENIED_MESSAGE, useAsync, useMutation } from './useAsync';
 
 function wrapperFor(client: QueryClient) {
   return ({ children }: { children: ReactNode }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>;
@@ -218,6 +218,40 @@ describe('useAsync — automatic sync stays out of the way', () => {
     await act(async () => { await client.refetchQueries({ queryKey: key }); });
     await waitFor(() => expect(result.current.errorStatus).toBe(404));
     expect(result.current.error).not.toBeNull();
+  });
+
+  it('PO-01: a record the server now refuses (403) is not handed back from the cache', async () => {
+    const client = newClient();
+    let refused = false;
+    const fetcher = vi.fn(async () => {
+      if (refused) throw Object.assign(new Error('Task "Q3 pricing" belongs to Atlas'), { statusCode: 403 });
+      return 'internal task';
+    });
+    const key = queryKeys.task('c1', 't1');
+    const { result } = renderHook(() => useAsync(fetcher, [], { queryKey: key }), { wrapper: wrapperFor(client) });
+    await waitFor(() => expect(result.current.data).toBe('internal task'));
+    refused = true;
+    await act(async () => { await client.refetchQueries({ queryKey: key }); });
+    await waitFor(() => expect(result.current.errorStatus).toBe(403));
+    expect(result.current.data).toBeNull();
+    // Nor is what the server said about it: the screen says "not for you", nothing more.
+    expect(result.current.error).toBe(ACCESS_DENIED_MESSAGE);
+  });
+
+  it('PO-01: a record that is gone (404) is not handed back from the cache either', async () => {
+    const client = newClient();
+    let gone = false;
+    const fetcher = vi.fn(async () => {
+      if (gone) throw Object.assign(new Error('Not found'), { statusCode: 404 });
+      return 'plan';
+    });
+    const key = queryKeys.contentPlan('c1', 'p1');
+    const { result } = renderHook(() => useAsync(fetcher, [], { queryKey: key }), { wrapper: wrapperFor(client) });
+    await waitFor(() => expect(result.current.data).toBe('plan'));
+    gone = true;
+    await act(async () => { await client.refetchQueries({ queryKey: key }); });
+    await waitFor(() => expect(result.current.errorStatus).toBe(404));
+    expect(result.current.data).toBeNull();
   });
 
   it('a first-load failure is still an error', async () => {

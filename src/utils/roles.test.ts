@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { CompanyMembershipRole, type Membership } from '@/types/domain';
-import { AGENCY_ROLES, CLIENT_SIDE_ROLES, ROLE_LABELS_AR, humanizeRole, isClientSideOnly, membershipRoles, rolesLabel } from '@/utils/roles';
+import { AGENCY_ROLES, CLIENT_SIDE_ROLES, ROLE_LABELS_AR, humanizeRole, isClientSideOnly, isLastActiveManager, membershipRoles, rolesLabel } from '@/utils/roles';
 import { INVITABLE_ROLES } from '@/types/domain';
 import { getActiveRoles, hasPermission } from '@/utils/permissions';
 
@@ -156,5 +156,30 @@ describe('the five roles added on 30 Nov 2026 (backend 5b962b8 and 144564a)', ()
 
   it('pass through the deprecated single `role` too', () => {
     expect(membershipRoles({ role: CompanyMembershipRole.MARKETING_MANAGER })).toEqual(['MARKETING_MANAGER']);
+  });
+});
+
+describe('isLastActiveManager (PO-03)', () => {
+  const m = (id: string, roles: CompanyMembershipRole[], status = 'ACTIVE') => ({ id, roles, status });
+  const AM = CompanyMembershipRole.ACCOUNT_MANAGER;
+  const SUP = CompanyMembershipRole.SUPPORTER;
+  const DES = CompanyMembershipRole.DESIGNER;
+
+  it('is true for the only active Account Manager or Supporter', () => {
+    const list = [m('a', [AM]), m('d', [DES])];
+    expect(isLastActiveManager(list[0], list)).toBe(true);
+    expect(isLastActiveManager(m('s', [SUP, DES]), [m('s', [SUP, DES]), m('d', [DES])])).toBe(true);
+  });
+
+  it('is false while another active manager remains, a Supporter counting as an Account Manager', () => {
+    const list = [m('a', [AM]), m('s', [SUP])];
+    expect(isLastActiveManager(list[0], list)).toBe(false);
+  });
+
+  it('ignores suspended managers, and is false for anyone who does not manage', () => {
+    const list = [m('a', [AM]), m('old', [AM], 'SUSPENDED'), m('d', [DES])];
+    expect(isLastActiveManager(list[0], list)).toBe(true);
+    expect(isLastActiveManager(list[2], list)).toBe(false);
+    expect(isLastActiveManager(list[1], list)).toBe(false);
   });
 });

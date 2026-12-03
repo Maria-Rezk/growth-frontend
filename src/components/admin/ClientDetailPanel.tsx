@@ -18,7 +18,7 @@ import { companiesService } from '@/services/companies';
 import { usersService } from '@/services/users';
 import { humanize } from '@/utils/format';
 import { sortByName } from '@/utils/sort';
-import { membershipRoles } from '@/utils/roles';
+import { LAST_MANAGER_REASON, isLastActiveManager, membershipRoles } from '@/utils/roles';
 import { RoleChecklist, RolePills } from '@/components/domain/RoleChecklist';
 import { CompanyMembershipRole, type Company, type CompanyStatus, type Membership } from '@/types/domain';
 
@@ -286,6 +286,10 @@ function MembersSection({ client }: { client: Company }) {
   */
   const saveRoles = (member: Membership, roles: CompanyMembershipRole[]) => {
     if (roles.length === 0) {
+      if (isLastActiveManager(member, activeMembers)) {
+        toast.error(LAST_MANAGER_REASON);
+        return;
+      }
       void confirmAndRemove(member);
       return;
     }
@@ -347,6 +351,10 @@ function MembersSection({ client }: { client: Company }) {
                         it: the person disappears from the client, their
                         history stays intact.
                       */}
+                      {/* PO-03: the client keeps at least one active Account Manager or Supporter (API guard pending, BE-05). */}
+                      {isLastActiveManager(member, activeMembers) ? (
+                        <span className="muted" title={LAST_MANAGER_REASON}>Last Account Manager</span>
+                      ) : (
                       <Button
                         variant="ghost"
                         size="sm"
@@ -357,6 +365,7 @@ function MembersSection({ client }: { client: Company }) {
                       >
                         Remove
                       </Button>
+                      )}
                     </td>
                   </tr>
                 ))}

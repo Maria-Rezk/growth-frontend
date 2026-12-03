@@ -18,5 +18,7 @@ export function useTaskActor() {
     userId: user?.id ?? null,
     isAdmin: isPlatformAdmin(user?.platformRole),
     canChangeApprover: can('tasks:approver'),
+    /** PO-02: an assigner role on this client. The task's creator may cancel too — see `canCancelTask`. */
+    roleMayCancel: can('tasks:cancel'),
   };
 }

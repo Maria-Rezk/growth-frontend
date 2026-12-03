@@ -315,6 +315,16 @@ export function errorMessage(error: unknown): string {
   return (error as ApiErrorShape | undefined)?.message ?? 'Something went wrong.';
 }
 
+/**
+ * True when the API declined to hand over a record: it does not exist (404),
+ * is gone (410), or is not this person's to see (403). A detail page answers
+ * all three the same way, so the screen never tells someone that a record
+ * they may not open exists, and never echoes what the server said about it.
+ */
+export function isRecordUnavailable(status: number | null | undefined): boolean {
+  return status === 403 || status === 404 || status === 410;
+}
+
 /** The API's machine-readable reason, if it sent one. Compare against a code constant, never a message. */
 export function errorCode(error: unknown): string | undefined {
   return (error as ApiErrorShape | undefined)?.code;

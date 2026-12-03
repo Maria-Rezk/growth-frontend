@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { PostStatus } from '@/types/domain';
-import { CLIENT_HIDDEN_STATUSES, POST_BOARD, POST_STATUSES_ALL, POST_WORKFLOW, isHiddenFromClient, postActionsFor, postBoardFor, postWorkflowStatus, visibleToViewer } from './workflow';
+import { ContentPlanStatus, PostStatus } from '@/types/domain';
+import { CLIENT_HIDDEN_STATUSES, POST_BOARD, POST_STATUSES_ALL, POST_WORKFLOW, isHiddenFromClient, postActionsFor, postBoardFor, postWorkflowStatus, visibleToViewer, PLAN_TRANSITIONS, nextPlanStatuses } from './workflow';
 
 describe('post workflow', () => {
   it('never offers internal review as a step or a column: nothing writes that status', () => {
@@ -115,4 +115,30 @@ describe('a rejected post (POST-01)', () => {
     expect(actions.agencyNote).not.toMatch(/by the client/i);
     expect(actions.clientNote).not.toMatch(/^You rejected/);
   });
+});
+
+describe('PO-04: content plan lifecycle', () => {
+  const S = ContentPlanStatus;
+
+  it('follows the approved map exactly', () => {
+    expect(PLAN_TRANSITIONS).toEqual({
+      [S.DRAFT]: [S.INTERNAL_REVIEW, S.ARCHIVED],
+      [S.INTERNAL_REVIEW]: [S.CLIENT_REVIEW, S.DRAFT, S.ARCHIVED],
+      [S.CLIENT_REVIEW]: [S.APPROVED, S.INTERNAL_REVIEW, S.ARCHIVED],
+      [S.APPROVED]: [S.CLIENT_REVIEW, S.ARCHIVED],
+      [S.ARCHIVED]: [S.DRAFT],
+    });
+  });
+
+  it('never skips a step forward: Draft cannot go straight to the client or to Approved', () => {
+    expect(nextPlanStatuses({ status: S.DRAFT })).not.toContain(S.CLIENT_REVIEW);
+    expect(nextPlanStatuses({ status: S.DRAFT })).not.toContain(S.APPROVED);
+    expect(nextPlanStatuses({ status: S.INTERNAL_REVIEW })).not.toContain(S.APPROVED);
+  });
+
+  it('offers no move from a status it does not know', () => {
+    expect(nextPlanStatuses({ status: 'SOMETHING_NEW' })).toEqual([]);
+    expect(nextPlanStatuses({ status: null })).toEqual([]);
+  });
+
 });

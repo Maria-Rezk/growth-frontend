@@ -11,6 +11,7 @@ import { Card, CardHeader, PageHeader } from '@/components/ui/Card';
 import { Field, Select } from '@/components/ui/Fields';
 import { DetailSkeleton } from '@/components/ui/Skeleton';
 import { EmptyState, ErrorState, RecordNotFound } from '@/components/ui/State';
+import { isRecordUnavailable } from '@/lib/http';
 import { useConfirm } from '@/components/ui/ConfirmDialog';
 import { CloseIcon, PlusIcon } from '@/components/ui/icons';
 import { appRoutes } from '@/config/appRoutes';
@@ -53,7 +54,7 @@ function CampaignDetailInner({ companyId, campaignId }: { companyId: string; cam
   const confirm = useConfirm();
 
   if (overview.loading) return <DetailSkeleton />;
-  if (overview.errorStatus === 404) return <RecordNotFound title="Campaign not found" backTo={appRoutes.campaigns} backLabel="Back to campaigns" />;
+  if (isRecordUnavailable(overview.errorStatus)) return <RecordNotFound title="Campaign not found" backTo={appRoutes.campaigns} backLabel="Back to campaigns" />;
   if (overview.error || !overview.data) return <ErrorState message={overview.error ?? 'Campaign not found.'} onRetry={overview.refetch} />;
 
   const { campaign, metrics } = overview.data;
