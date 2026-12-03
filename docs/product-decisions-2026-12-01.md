@@ -3,12 +3,16 @@
 **Date:** 1 December 2026 (register form 2 December 2026) · **For:** Product Owner · **Source:** `docs/product-audit-2026-12-01.md` §F (PO-01…PO-12)
 **Backend read:** `manaf88/CRM-PLATFORM` `task-draft` at `71758a5` (read-only). Deployed commit unknown.
 
-**Status of every entry: RECOMMENDATION — NOT APPROVED.** An entry becomes a requirement only when you mark it
-*Approved* (with the date and any change to the recommendation) in the register below. Two recommendations are
-already built in the frontend but switched **off** (`src/config/pendingPolicies.ts`): PO-11 (lead assignees) and
-the self-removal part of PO-03. Nothing else policy-dependent is built.
+**3 December 2026: PO-01, PO-02, PO-03, PO-04, PO-05, PO-06, PO-07 and PO-11 APPROVED** (recommended option A
+unless the register says otherwise). PO-08, PO-09, PO-10 and PO-12 remain recommendations.
 
-Nothing here is decided. Each "Recommended" is a proposal for your approval; until you approve, the frontend
+**Status of every other entry: RECOMMENDATION — NOT APPROVED.** An entry becomes a requirement only when you mark it
+*Approved* (with the date and any change to the recommendation) in the register below. The two switches in
+`src/config/pendingPolicies.ts` — PO-11 (lead assignees) and the self-removal part of PO-03 — are now **on**,
+following the 3 December approvals. Where the frontend only narrows what it offers, the API remains the
+enforcement: a hidden control is guidance, not a permission.
+
+Except where the register marks an entry Approved, nothing here is decided. Each "Recommended" is a proposal for your approval; until you approve, the frontend
 keeps today's behaviour (or, where noted, a conservative interim) and the backend developer should not build
 the dependent ticket. "Approval required: Yes" means the choice sets a business rule (who may do what, what a
 client sees, which state moves are allowed) and must come from you.
@@ -19,18 +23,18 @@ Priority order: P0 first, then the P1 items that unblock the most backend work.
 
 | Order | ID | Status | Frontend state today | Decided by / date |
 |---|---|---|---|---|
-| 1 | PO-01 | Recommendation | Client portal already narrow; no change needed for option A | — |
-| 2 | PO-03 | Recommendation | Held-work notice live; self-removal block built, **switch off** | — |
+| 1 | PO-01 | **Approved** (amended: Reviewer also gets reports; campaign summaries for both client roles) | Phase 1 workspace separation in the frontend (agency / client portal switching, per-workspace cache, My work on agency clients only). Reviewer reports and campaign summaries **not enabled**: they wait for the backend contract (BE-15/BE-16) | PO, 2026-12-03 |
+| 2 | PO-03 | **Approved** (A) | Self-removal block **on**; last Account Manager/Supporter cannot be removed or suspended in the UI; API guard BE-05 pending | PO, 2026-12-03 |
 | 3 | PO-09 | Recommendation | Leads hidden from client portal (unchanged) | — |
-| 4 | PO-11 | Recommendation | Built, **switch off** (`leadAssigneesMustWorkLeads`) | — |
-| 5 | PO-02 | Recommendation | Nothing built; waits for BE-04 | — |
-| 6 | PO-04 | Recommendation | Status read-only; nothing built | — |
-| 7 | PO-12 | Recommendation | Status read-only; nothing built | — |
+| 4 | PO-11 | **Approved** (A) | `leadAssigneesMustWorkLeads` **on**; API guard BE-08 pending | PO, 2026-12-03 |
+| 5 | PO-02 | **Approved** (A) | Done not offered on tasks with an approver; Cancel only for creator, assigners, admins; API guard BE-04 pending | PO, 2026-12-03 |
+| 6 | PO-04 | **Approved** (A) — **partly implemented** | Map-restricted "Move to" actions for plan editors (agency only, existing update endpoint). Client plan approval not built: no endpoint; the agency still records the client's yes (interim). Client-portal plan behaviour unchanged; BE-09/BE-18 pending | PO, 2026-12-03 |
+| 7 | PO-12 | Recommendation (pending) | Interim: plan editors (`plans:manage`, the API's existing rule) record the client's yes with "Record client approval". No new permission; the button is new with PO-04 | — |
 | 8 | PO-08 | Recommendation | Unchanged (review only on Ready for client) | — |
-| 9 | PO-05 | Recommendation | Unchanged | — |
-| 10 | PO-06 | Recommendation | Unchanged (planned date only) | — |
+| 9 | PO-05 | **Approved** (A) | No frontend change possible yet: the API has no marker for automation-created tasks (BE-10) | PO, 2026-12-03 |
+| 10 | PO-06 | **Approved** (A) | No frontend change: needs the BE-11 Schedule endpoint (contract not defined) | PO, 2026-12-03 |
 | 11 | PO-10 | Recommendation | Unchanged (browser time zone on My work / Leads) | — |
-| 12 | PO-07 | Recommendation | Unchanged (types already routed) | — |
+| 12 | PO-07 | **Approved** (A) | Notification links now per reader (report → report or Reports; invitation → Members for AMs); emission BE-13 pending | PO, 2026-12-03 |
 
 ## Summary matrix
 
