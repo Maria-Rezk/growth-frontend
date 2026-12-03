@@ -17,14 +17,17 @@ import type { Permission } from '@/utils/permissions';
   - Safe now: the dialog says what open work the person still holds, since
     removal hands nothing on; removing yourself is named as such and your
     access is re-read afterwards.
-  - Pending PO-03 (config/pendingPolicies.ts, off): no Remove on your own row.
+  - PO-03 (approved 3 Dec 2026, config/pendingPolicies.ts, on): no Remove on
+    your own row, and nobody may remove or suspend the client's last active
+    Account Manager or Supporter.
 */
 
 const granted = vi.hoisted(() => new Set<string>());
 const holdings = vi.hoisted(() => ({ tasks: [] as unknown[], leads: [] as unknown[] }));
 const removeMember = vi.hoisted(() => vi.fn(async () => undefined));
 const refreshMemberships = vi.hoisted(() => vi.fn(async () => undefined));
-const policies = vi.hoisted(() => ({ blockSelfRemoval: false }));
+const policies = vi.hoisted(() => ({ blockSelfRemoval: true }));
+const roster = vi.hoisted(() => ({ withSupporter: true }));
 
 const member = (id: string, userId: string, fullName: string, roles: CompanyMembershipRole[]): Membership => ({
   id, companyId: 'client-1', userId, roles, role: roles[0], status: 'ACTIVE',
@@ -49,6 +52,7 @@ vi.mock('@/services/companies', () => ({
     members: vi.fn(async () => [
       member('m-me', 'me', 'Amir Manager', [CompanyMembershipRole.ACCOUNT_MANAGER]),
       member('m-dina', 'dina', 'Dina Designer', [CompanyMembershipRole.DESIGNER]),
+      ...(roster.withSupporter ? [member('m-sami', 'sami', 'Sami Supporter', [CompanyMembershipRole.SUPPORTER])] : []),
     ]),
     removeMember,
     updateMember: vi.fn(),
@@ -89,13 +93,15 @@ afterEach(() => {
   cleanup();
   removeMember.mockClear();
   refreshMemberships.mockClear();
-  policies.blockSelfRemoval = false;
+  policies.blockSelfRemoval = true;
+  roster.withSupporter = true;
   holdings.tasks = [];
   holdings.leads = [];
 });
 
 describe('Members: an Account Manager removing people (MEM-01)', () => {
-  it('PO-03 pending (switch off): your own row keeps Remove, and the dialog says it is your own access', async () => {
+  it('PO-03 switched off: your own row keeps Remove, and the dialog says it is your own access', async () => {
+    policies.blockSelfRemoval = false;
     setup(['members:manage']);
     await userEvent.click((await rowOf('Amir Manager')).getByRole('button', { name: 'Remove' }));
     const dialog = await screen.findByRole('dialog');
@@ -107,7 +113,6 @@ describe('Members: an Account Manager removing people (MEM-01)', () => {
   });
 
   it('PO-03 approved (switch on): Remove on somebody else, never on your own row', async () => {
-    policies.blockSelfRemoval = true;
     setup(['members:manage', 'leads:manage']);
     expect((await rowOf('Dina Designer')).getByRole('button', { name: 'Remove' })).toBeInTheDocument();
     const own = await rowOf('Amir Manager');
@@ -141,5 +146,31 @@ describe('Members: an Account Manager removing people (MEM-01)', () => {
     expect(await screen.findByText('They have no open task on this client.')).toBeInTheDocument();
     await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Remove' }));
     expect(removeMember).toHaveBeenCalledWith('client-1', 'm-dina');
+  });
+
+  it('PO-03: even with the self-removal switch off, the last Account Manager keeps their access', async () => {
+    policies.blockSelfRemoval = false;
+    roster.withSupporter = false;
+    setup(['members:manage']);
+    const own = await rowOf('Amir Manager');
+    expect(own.queryByRole('button', { name: 'Remove' })).toBeNull();
+    expect(own.getByText('Last Account Manager')).toBeInTheDocument();
+  });
+});
+
+describe('Members: a platform admin suspending people (PO-03)', () => {
+  it('cannot suspend the only active Account Manager or Supporter, and is told why', async () => {
+    roster.withSupporter = false;
+    setup(['members:manage', 'members:administer']);
+    const row = await rowOf('Amir Manager');
+    expect(row.queryByRole('button', { name: 'Suspend' })).toBeNull();
+    expect(row.getByText('Last Account Manager')).toHaveAttribute('title', expect.stringMatching(/Assign another one first/));
+    expect((await rowOf('Dina Designer')).getByRole('button', { name: 'Suspend' })).toBeInTheDocument();
+  });
+
+  it('can suspend an Account Manager while a Supporter still runs the client', async () => {
+    setup(['members:manage', 'members:administer']);
+    expect((await rowOf('Amir Manager')).getByRole('button', { name: 'Suspend' })).toBeInTheDocument();
+    expect((await rowOf('Sami Supporter')).getByRole('button', { name: 'Suspend' })).toBeInTheDocument();
   });
 });

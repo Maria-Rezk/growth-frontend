@@ -81,3 +81,34 @@ export const CLIENT_SIDE_ROLES: CompanyMembershipRole[] = [
 export function isClientSideOnly(roles: CompanyMembershipRole[]): boolean {
   return roles.length > 0 && roles.every((role) => CLIENT_SIDE_ROLES.includes(role));
 }
+
+/** The roles that run a client day to day. Supporter is exactly an Account Manager (backend 144564a). */
+export const CLIENT_MANAGER_ROLES: CompanyMembershipRole[] = [
+  CompanyMembershipRole.ACCOUNT_MANAGER,
+  CompanyMembershipRole.SUPPORTER,
+];
+
+interface MemberLike extends RoleBearing {
+  id: string;
+  status?: string | null;
+}
+
+function managesClient(member: MemberLike): boolean {
+  return member.status === 'ACTIVE' && membershipRoles(member).some((role) => CLIENT_MANAGER_ROLES.includes(role));
+}
+
+/**
+ * PO-03 (approved 3 Dec 2026): a client must keep at least one active Account
+ * Manager or Supporter. True when `member` is the only one left, so removing
+ * or suspending them would leave the client with nobody to run it.
+ *
+ * Server-side guard: BE-05. The UI only stops offering the action; a 409 from
+ * the API is shown as returned.
+ */
+export function isLastActiveManager(member: MemberLike, members: readonly MemberLike[]): boolean {
+  if (!managesClient(member)) return false;
+  return !members.some((other) => other.id !== member.id && managesClient(other));
+}
+
+/** Why the last manager cannot be removed — one sentence, shown beside the missing action. */
+export const LAST_MANAGER_REASON = 'The only active Account Manager or Supporter on this client. Assign another one first.';

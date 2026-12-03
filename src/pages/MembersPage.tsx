@@ -33,7 +33,7 @@ import {
 } from '@/types/domain';
 import { RoleChecklist, RolePills } from '@/components/domain/RoleChecklist';
 import { canOfferRole } from '@/config/roleReleases';
-import { humanizeRole, membershipRoles, rolesLabel } from '@/utils/roles';
+import { LAST_MANAGER_REASON, humanizeRole, isLastActiveManager, membershipRoles, rolesLabel } from '@/utils/roles';
 import { formatDateTime, humanize } from '@/utils/format';
 import { useDiscardGuard } from '@/hooks/useDiscardGuard';
 
@@ -139,9 +139,12 @@ function MembersInner({ companyId }: { companyId: string }) {
     },
     { key: 'status', header: 'Status', render: (member) => <Badge tone={member.status === 'ACTIVE' ? 'success' : 'warning'}>{humanize(member.status)}</Badge> },
     { key: 'actions', header: '', className: 'cell-right', render: (member) => {
+        // PO-03: the client keeps at least one active Account Manager or Supporter (API guard pending, BE-05).
+        const lastManager = isLastActiveManager(member, members.data ?? []);
         if (isAdmin) {
           const suspending = member.status === 'ACTIVE';
           const name = member.user?.fullName ?? member.user?.email ?? 'this person';
+          if (suspending && lastManager) return <span className="muted" title={LAST_MANAGER_REASON}>Last Account Manager</span>;
           return (
             <Button
               variant="secondary"
@@ -163,12 +166,13 @@ function MembersInner({ companyId }: { companyId: string }) {
         if (!canManage || member.status !== 'ACTIVE') return null;
         const isSelf = Boolean(currentUserId) && member.userId === currentUserId;
         /*
-          Your own row. Whether you may remove yourself is PO-03, not yet
-          approved (config/pendingPolicies.ts). With the switch on, nothing is
-          offered; with it off (today), you can, but the dialog says plainly
-          that it is your own access and what happens next.
+          Your own row. PO-03 (approved 3 Dec 2026, config/pendingPolicies.ts):
+          a non-admin is not offered Remove on their own membership. With the
+          switch off, they could, after a dialog that says plainly that it is
+          their own access and what happens next.
         */
         if (isSelf && isPolicyOn('blockSelfRemoval')) return <span className="muted">You</span>;
+        if (lastManager) return <span className="muted" title={LAST_MANAGER_REASON}>Last Account Manager</span>;
         const name = member.user?.fullName ?? member.user?.email ?? 'this person';
         return (
           <Button
@@ -207,7 +211,7 @@ function MembersInner({ companyId }: { companyId: string }) {
         );
       },
     },
-  ], [canManage, canSeeLeads, companyId, confirm, currentUserId, editingId, isAdmin, refreshMemberships, removeMember, updateMember]);
+  ], [canManage, canSeeLeads, companyId, confirm, currentUserId, editingId, isAdmin, members.data, refreshMemberships, removeMember, updateMember]);
 
   return (
     <>

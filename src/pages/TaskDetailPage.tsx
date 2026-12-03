@@ -24,7 +24,7 @@ import { MY_WORK_KEY, queryKeys } from '@/lib/queryClient';
 import { useAssignableMembers } from '@/hooks/useAssignableMembers';
 import { formatDateTime, humanize } from '@/utils/format';
 import { isOverdue } from '@/utils/workflow';
-import { STATUS_OPTIONS, approverIsInactive, isInReview, userLabel } from '@/utils/taskReview';
+import { approverIsInactive, canCancelTask, isInReview, statusOptionsFor, userLabel } from '@/utils/taskReview';
 import { TaskReviewErrorCode, TaskStatus, type TaskActivityLog, type TaskComment } from '@/types/domain';
 import { TaskStepTimeline } from '@/components/domain/TaskPeople';
 import { formatDuration, isStepFlow, liveStep, stepPosition } from '@/utils/taskSteps';
@@ -70,7 +70,8 @@ function TaskDetailInner({ companyId, taskId }: { companyId: string; taskId: str
   const [editing, setEditing] = useState(false);
 
   const [comment, setComment] = useState('');
-  const { userId: actorId } = useTaskActor();
+  const actor = useTaskActor();
+  const actorId = actor.userId;
   const confirm = useConfirm();
   const { lang } = useLocale();
 
@@ -83,6 +84,9 @@ function TaskDetailInner({ companyId, taskId }: { companyId: string; taskId: str
   const inReview = isInReview(current);
   const flow = isStepFlow(current);
   const live = flow ? liveStep(current) : null;
+  // PO-02: Cancel for the creator, the assigner roles and admins; Done only through Approve when there is an approver.
+  const canCancel = canCancelTask(current, actor);
+  const statusOptions = statusOptionsFor(current, { canCancel });
 
   const resolveName = (id?: string | null) => {
     if (!id) return 'Unassigned';
@@ -280,10 +284,10 @@ function TaskDetailInner({ companyId, taskId }: { companyId: string; taskId: str
                           ? 'Every step is done. This task is closed.'
                           : current.status === TaskStatus.CANCELED
                             ? 'This task was cancelled.'
-                            : 'This task moves step by step: each person starts and submits their own step from the Current step card. Only cancelling is done from here.'
+                            : `This task moves step by step: each person starts and submits their own step from the Current step card.${canCancel ? ' Only cancelling is done from here.' : ''}`
                         : <>In review — waiting on {userLabel(current.approver, 'an approver')}. Approve or request changes from the review card.</>}
                     </p>
-                    {current.status === TaskStatus.CANCELED || current.status === TaskStatus.DONE ? null : (
+                    {current.status === TaskStatus.CANCELED || current.status === TaskStatus.DONE || !canCancel ? null : (
                     <Button
                       variant="danger"
                       size="sm"
@@ -306,14 +310,20 @@ function TaskDetailInner({ companyId, taskId }: { companyId: string; taskId: str
                     )}
                   </div>
                 ) : (
-                  <Field label="Status" htmlFor="task-status" hint="Review is entered with “Submit for review”, not from here.">
+                  <Field
+                    label="Status"
+                    htmlFor="task-status"
+                    hint={current.approverId && current.status !== TaskStatus.DONE
+                      ? `Done comes from ${userLabel(current.approver, 'the approver')}’s approval: use “Submit for review” when the work is ready.`
+                      : 'Review is entered with “Submit for review”, not from here.'}
+                  >
                     <Select
                       id="task-status"
                       value={current.status}
                       disabled={setStatus.loading}
                       onChange={(event) => changeStatus(event.target.value as TaskStatus)}
                     >
-                      {STATUS_OPTIONS.map((item) => <option key={item} value={item}>{humanize(item)}</option>)}
+                      {statusOptions.map((item) => <option key={item} value={item}>{humanize(item)}</option>)}
                     </Select>
                   </Field>
                 )}

@@ -139,9 +139,27 @@ const task = {
   startedAt: iso, submittedForReviewAt: null, reviewedAt: null, reviewNote: null, dueDate: '2026-12-10T09:00:00.000Z', createdAt: iso, updatedAt: iso,
 };
 
-test('BE-04: a status the API refuses (409 REVIEW_ACTIONS_ONLY) leaves the task as it was and says why', async ({ page, context }) => {
+test('PO-02: on a task with an approver, a Designer who did not create it is offered neither Done nor Canceled', async ({ page, context }) => {
+  const log = await stubApi(context, ['DESIGNER'], (method, path) =>
+    method === 'GET' && path === `/companies/${COMPANY}/tasks/${TASK}` ? [200, task] : undefined);
+  await page.goto(`/tasks/${TASK}`);
+  await expect(page.getByRole('heading', { name: 'Hero banner' }).first()).toBeVisible();
+  const options = page.getByLabel('Status').locator('option');
+  await expect(options).toHaveText(['Todo', 'In Progress', 'Blocked']);
+  expect(log.filter((entry) => entry.method === 'PATCH')).toEqual([]);
+});
+
+test('PO-02: the task creator may cancel; an Account Manager may cancel anything', async ({ page, context }) => {
+  await stubApi(context, ['DESIGNER'], (method, path) =>
+    method === 'GET' && path === `/companies/${COMPANY}/tasks/${TASK}` ? [200, { ...task, createdById: VIEWER.id, createdBy: VIEWER }] : undefined);
+  await page.goto(`/tasks/${TASK}`);
+  await expect(page.getByLabel('Status').locator('option', { hasText: 'Canceled' })).toHaveCount(1);
+  await expect(page.getByLabel('Status').locator('option', { hasText: 'Done' })).toHaveCount(0);
+});
+
+test('BE-04: a status the API refuses (409) leaves the task as it was and says why', async ({ page, context }) => {
   const message = 'This task has an approver: it is closed by approving it, not from the status menu.';
-  await stubApi(context, ['DESIGNER'], (method, path) => {
+  await stubApi(context, ['ACCOUNT_MANAGER'], (method, path) => {
     if (method === 'GET' && path === `/companies/${COMPANY}/tasks/${TASK}`) return [200, task];
     if (method === 'PATCH' && path === `/companies/${COMPANY}/tasks/${TASK}/status`) {
       return [409, { statusCode: 409, error: 'Conflict', code: 'REVIEW_ACTIONS_ONLY', message }];
@@ -150,7 +168,7 @@ test('BE-04: a status the API refuses (409 REVIEW_ACTIONS_ONLY) leaves the task 
   });
   await page.goto(`/tasks/${TASK}`);
   await expect(page.getByRole('heading', { name: 'Hero banner' }).first()).toBeVisible();
-  await page.getByLabel('Status').selectOption('DONE');
+  await page.getByLabel('Status').selectOption('BLOCKED');
   await expect(page.getByText(message)).toBeVisible();
   await expect(page.getByLabel('Status')).toHaveValue('IN_PROGRESS');
 });
@@ -182,8 +200,9 @@ test('BE-05: a removal the API refuses (409 LAST_ACCOUNT_MANAGER) keeps the memb
 
 // ---------------------------------------------------------------- BE-08
 
-test('BE-08: an assignee the API refuses (400) leaves the lead with its current owner and shows the reason', async ({ page, context }) => {
-  const message = 'Sam Other cannot work leads on this client.';
+test('PO-11 (on) and BE-08: a Designer is not offered as a lead assignee; a refusal (400) for someone offered keeps the owner and shows the reason', async ({ page, context }) => {
+  const message = 'Sia Sales cannot take more leads on this client.';
+  const SALES = { id: 'u-sales', email: 'sia@example.test', fullName: 'Sia Sales', platformRole: 'USER' };
   const lead = {
     id: LEAD, companyId: COMPANY, name: 'Nour Clinic', email: 'hello@nour.example', phone: '+963 999 111 222', source: 'INSTAGRAM',
     status: 'CONTACTED', assignedToId: VIEWER.id, assignedTo: VIEWER, nextFollowUpAt: '2026-12-05T09:00:00.000Z', createdAt: iso, updatedAt: iso,
@@ -191,8 +210,9 @@ test('BE-08: an assignee the API refuses (400) leaves the lead with its current 
   const members = [
     { id: 'm-viewer', companyId: COMPANY, userId: VIEWER.id, roles: ['ACCOUNT_MANAGER'], role: 'ACCOUNT_MANAGER', status: 'ACTIVE', user: VIEWER },
     { id: 'm-other', companyId: COMPANY, userId: OTHER.id, roles: ['DESIGNER'], role: 'DESIGNER', status: 'ACTIVE', user: OTHER },
+    { id: 'm-sales', companyId: COMPANY, userId: SALES.id, roles: ['SALES_AGENT'], role: 'SALES_AGENT', status: 'ACTIVE', user: SALES },
   ];
-  await stubApi(context, ['ACCOUNT_MANAGER'], (method, path) => {
+  const log = await stubApi(context, ['ACCOUNT_MANAGER'], (method, path) => {
     if (method === 'GET' && path === `/companies/${COMPANY}/leads/${LEAD}`) return [200, lead];
     if (method === 'GET' && path === `/companies/${COMPANY}/members`) return [200, members];
     if (method === 'PATCH' && path === `/companies/${COMPANY}/leads/${LEAD}`) {
@@ -203,8 +223,11 @@ test('BE-08: an assignee the API refuses (400) leaves the lead with its current 
   await page.goto(`/leads/${LEAD}`);
   await expect(page.getByRole('heading', { name: 'Nour Clinic' }).first()).toBeVisible();
   const picker = page.getByLabel('Assigned to');
-  // PO-11 is not approved, so the picker still offers the Designer; the API is what refuses.
-  await picker.selectOption({ label: 'Sam Other' });
+  // PO-11 approved: only roles that can work leads are offered.
+  await expect(picker.locator('option', { hasText: 'Sia Sales' })).toHaveCount(1);
+  await expect(picker.locator('option', { hasText: 'Sam Other' })).toHaveCount(0);
+  await picker.selectOption({ label: 'Sia Sales' });
   await expect(page.getByText(message)).toBeVisible();
   await expect(picker).toHaveValue(/^u-viewer::/);
+  expect(log.filter((entry) => entry.method === 'PATCH')).toHaveLength(1);
 });

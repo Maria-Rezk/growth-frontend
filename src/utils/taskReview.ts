@@ -33,6 +33,34 @@ export const STATUS_OPTIONS: readonly TaskStatus[] = [
   TaskStatus.CANCELED,
 ];
 
+/**
+ * PO-02 (approved 3 Dec 2026): who may cancel a task. The task's creator, the
+ * assigner roles (`tasks:cancel`) and platform admins. Everyone else is not
+ * offered Cancel. Server-side guard: BE-04; when the API refuses, the message
+ * it returns is shown.
+ */
+export function canCancelTask(task: Pick<Task, 'createdById'>, actor: Actor & { roleMayCancel: boolean }): boolean {
+  return actor.isAdmin || actor.roleMayCancel || (Boolean(actor.userId) && task.createdById === actor.userId);
+}
+
+/**
+ * The statuses the status control offers for this task (PO-02).
+ *
+ * - With an approver, Done is reached only through Approve: the person whose
+ *   work is checked cannot skip the check. "Submit for review" replaces it.
+ * - Canceled only for those `canCancelTask` allows.
+ * - The task's current status is always listed, so the control never shows a
+ *   value it does not hold.
+ */
+export function statusOptionsFor(task: Pick<Task, 'status' | 'approverId'>, options: { canCancel: boolean }): TaskStatus[] {
+  return STATUS_OPTIONS.filter((status) => {
+    if (status === task.status) return true;
+    if (status === TaskStatus.DONE && task.approverId) return false;
+    if (status === TaskStatus.CANCELED && !options.canCancel) return false;
+    return true;
+  });
+}
+
 export function isInReview(task: Pick<Task, 'status'>): boolean {
   return task.status === TaskStatus.IN_REVIEW;
 }

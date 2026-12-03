@@ -24,6 +24,8 @@ const MATRIX: Record<Permission, string> = {
   'tasks:manage':   '✓   ✓   ✓   ✓   .   .   ✓',
   'tasks:approver': '✓   ✓   .   .   .   .   .',
   'tasks:edit':     '✓   ✓   .   .   .   .   .',
+  // PO-02: the assigners cancel (plus the task's creator and admins, outside the matrix).
+  'tasks:cancel':   '✓   ✓   .   .   .   .   .',
   'campaigns:manage': '✓   ✓   .   .   .   .   .',
   'members:manage': '✓   .   .   .   .   .   .',
   'members:administer': '.   .   .   .   .   .   .',

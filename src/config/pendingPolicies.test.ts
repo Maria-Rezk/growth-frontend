@@ -3,29 +3,29 @@ import { canWorkLeads } from '@/utils/leadFollowUp';
 import { PENDING_POLICIES, isPolicyOn, leadAssigneeFilter } from './pendingPolicies';
 
 /*
-  The switches for business rules awaiting the Product Owner. They ship OFF:
-  turning one on is a deliberate, reviewed change that names the approval.
-  If this test fails because a switch was turned on, update it in the same
-  commit and cite the decision (docs/product-decisions-2026-12-01.md).
+  The switches for business rules the Product Owner decided. Turning one on or
+  off is a deliberate, reviewed change that names the approval: if this test
+  fails because a switch moved, update it in the same commit and cite the
+  decision (docs/product-decisions-2026-12-01.md).
 */
-describe('pending product policies', () => {
-  it('ships every switch off until approved', () => {
-    expect(PENDING_POLICIES).toEqual({ leadAssigneesMustWorkLeads: false, blockSelfRemoval: false });
-    expect(isPolicyOn('leadAssigneesMustWorkLeads')).toBe(false);
-    expect(isPolicyOn('blockSelfRemoval')).toBe(false);
-  });
-
-  it('PO-11 off: lead pickers are not filtered', () => {
-    expect(leadAssigneeFilter()).toBeUndefined();
+describe('product policy switches', () => {
+  it('PO-03 and PO-11 are on, as approved on 3 December 2026', () => {
+    expect(PENDING_POLICIES).toEqual({ leadAssigneesMustWorkLeads: true, blockSelfRemoval: true });
+    expect(isPolicyOn('leadAssigneesMustWorkLeads')).toBe(true);
+    expect(isPolicyOn('blockSelfRemoval')).toBe(true);
   });
 
   it('PO-11 on: lead pickers offer only people who can work leads', () => {
+    expect(leadAssigneeFilter()).toBe(canWorkLeads);
+  });
+
+  it('PO-11 switched off again: lead pickers are not filtered', () => {
     const switches = PENDING_POLICIES as { leadAssigneesMustWorkLeads: boolean };
-    switches.leadAssigneesMustWorkLeads = true;
+    switches.leadAssigneesMustWorkLeads = false;
     try {
-      expect(leadAssigneeFilter()).toBe(canWorkLeads);
+      expect(leadAssigneeFilter()).toBeUndefined();
     } finally {
-      switches.leadAssigneesMustWorkLeads = false;
+      switches.leadAssigneesMustWorkLeads = true;
     }
   });
 });
