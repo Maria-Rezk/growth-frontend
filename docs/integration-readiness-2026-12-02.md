@@ -2,7 +2,8 @@
 
 **Frontend:** `develop` `69a0225` (+ branch `fix/task-form-add-steps`, local) · **Backend:** `5a93459` (`task-draft`),
 deployed to production per the Product Owner, with AddVideoRoles, AddSupportMarketingDeveloperRoles and
-AuthSessions applied. Backend source read only.
+AuthSessions applied and the API container healthy. Backend source read only; production was not accessed for this
+report (the server facts in H-3 are as reported by the Product Owner on 3 December 2026).
 
 ## 1. Staging: not available — real-API testing stopped
 
@@ -96,7 +97,7 @@ Handoff items (Backend Developer / ops), in addition to `docs/backend-handoff-pr
 |---|---|---|
 | H-1 | Provide the staging environment S-1…S-8 | Blocks real integration testing |
 | H-2 | BE-03 client read scope, after PO-01 is decided | **Production release blocker** |
-| H-3 | Confirm production's `TRUST_PROXY` value and nginx `X-Forwarded-For` (BE-07) | Blocks deploying data sync; affects login rate limits |
+| H-3 | **Configuration confirmed (3 December 2026, reported by the Product Owner):** nginx forwards `X-Forwarded-For`, and `TRUST_PROXY=1` was verified inside the running production app container (backend `5a93459`, container healthy, role migrations applied). **Still to verify:** the actual per-client-address rate-limit behaviour (two clients from different addresses get separate `X-RateLimit-Remaining` counts), on staging or by the backend owner — not by a production test from this side | Remaining part blocks deploying data sync; affects login rate limits |
 | H-4 | Confirm production's refresh-cookie flags after AuthSessions | Session reliability |
 
 ## 6. Frontend fix in this round
@@ -119,14 +120,16 @@ below required fields — create forms for leads, posts and campaigns (attachmen
 | Frontend compatibility with `5a93459` (from source) | **Ready** — roles, sessions, BE-01/02/12/14 need no frontend change |
 | Real backend integration | **Not done** — no staging (H-1) |
 | BE-01, BE-02 verified on a running API | **Not done** — staging checks in §4 |
-| BE-03 | **Open — production release blocker** |
+| BE-03 | **Open — blocks unrestricted client-facing production rollout** |
+| Rate limits behind nginx (H-3 / BE-07) | **Configured** (`TRUST_PROXY=1`, `X-Forwarded-For` forwarded); per-client behaviour **not yet verified** |
 | Production deployment | **Not ready** — needs §4 on staging, BE-03, and your approval |
 
 ## 8. Production release plan (after staging passes and BE-03 is resolved)
 
 1. **Freeze:** pick the `develop` commit that passed staging; record it and the backend commit.
 2. **Pre-checks:** backend production at the staging-tested commit, migrations applied (confirmed for
-   `5a93459`); BE-03 fixed and verified on staging; `TRUST_PROXY` confirmed (H-3).
+   `5a93459`); BE-03 fixed and verified on staging; per-client rate-limit behaviour verified (H-3: `TRUST_PROXY=1`
+   and nginx `X-Forwarded-For` already confirmed in production).
 3. **Build** from a clean checkout of that commit with the production API URL,
    `VITE_VIDEO_ROLES=true`, `VITE_SUPPORT_MARKETING_DEV_ROLES=true`, `VITE_ATTACHMENT_LINK_PATHS=false`,
    `VITE_DEMO_MODE=false`; `npm ci && npm run build` must pass the demo-free check.
